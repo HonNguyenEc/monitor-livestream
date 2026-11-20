@@ -9,7 +9,8 @@ import { Channel, ChannelDirectory } from '../../shops';
 import { LayoutSnapshotDto } from '../dtos/layout-snapshot.dto';
 import { UpdateLayoutDto } from '../dtos/update-layout.dto';
 import { layoutTiles } from '../utils/layout-tiles';
-import { SAMPLE_GRID, SAMPLE_SCREEN } from '../fixtures/layout.fixtures';
+import { gridDimensions } from '../utils/grid-dimensions';
+import { WorkAreaProvider } from './work-area.provider';
 
 @Injectable()
 export class LayoutService {
@@ -18,6 +19,7 @@ export class LayoutService {
     private readonly detectionStore: DetectionStateStore,
     private readonly settingsStore: LayoutSettingsStore,
     private readonly detection: DetectionService,
+    private readonly workArea: WorkAreaProvider,
   ) {}
 
   async snapshot(): Promise<LayoutSnapshotDto> {
@@ -28,15 +30,21 @@ export class LayoutService {
     return this.toSnapshot(channels, settings);
   }
 
+  /** As `view` and `snapshot` of mpv_layout.py: tiles past `rows` x `columns` are not visible. */
   private toSnapshot(channels: Channel[], settings: LayoutSettings): LayoutSnapshotDto {
+    const screen = this.workArea.get();
+    const { x, y, width, height } = settings;
+    const area = width && height ? { x, y, width, height } : screen;
+    const ordered = layoutTiles(channels, this.detectionStore, settings.live_only);
+    const grid = gridDimensions(ordered.length, settings, area.width, area.height);
     return {
       settings,
-      screen: SAMPLE_SCREEN,
-      area: SAMPLE_SCREEN,
+      screen,
+      area,
       aspects: Object.values(AspectRatio),
       detectors: Object.values(Detector),
-      ...SAMPLE_GRID,
-      tiles: layoutTiles(channels, this.detectionStore, settings.live_only),
+      ...grid,
+      tiles: ordered.map((tile, index) => ({ ...tile, visible: index < grid.rows * grid.columns })),
     };
   }
 

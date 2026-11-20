@@ -6,11 +6,12 @@ import { SettingsModule } from '../settings';
 import { ShopsModule } from '../shops';
 import { LayoutController } from './controllers/layout.controller';
 import { LayoutService } from './services/layout.service';
+import { WorkAreaProvider } from './services/work-area.provider';
 
 @Module({
   imports: [ShopsModule, DetectionStateModule, SettingsModule, DetectionModule],
   controllers: [LayoutController],
-  providers: [LayoutService],
+  providers: [LayoutService, WorkAreaProvider],
   exports: [LayoutService],
 })
 export class LayoutModule {}
