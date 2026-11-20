@@ -250,7 +250,7 @@ Wait before the next attempt, by platform (a backend channel counts as `shopee`)
 - TikTok is the exception, as in the Python tool: when the room API fails, yt-dlp gets a whole budget of its own, so a TikTok resolve can take up to two budgets. A room API that used up its time never starves the fallback.
 - A resolve the caller aborted ends as `cancelled`. It says nothing about the channel: no verdict, no log, and the backend play URL answer is neither cached nor counted in a failure streak.
 - A yt-dlp run killed at its timeout is reported as `yt-dlp timed out`.
-- yt-dlp is looked up in the `tools` folder of the data folder, then on PATH; none found is `tool_missing`. At most 2 yt-dlp processes run at once, and a run that waits for a free slot spends its budget while it waits.
+- yt-dlp and FFmpeg are looked up in the `tools` folder of the data folder, then (installed copy) the `tools` folder beside the executable, then on PATH; none found is `tool_missing`. The installer ships FFmpeg (a pinned LGPL build) in that `tools` folder, and mpv 0.42.0 in the `mpv` folder beside the executable, which the player lookup checks first; yt-dlp is not shipped. At most 2 yt-dlp processes run at once, and a run that waits for a free slot spends its budget while it waits.
 
 ### Reason codes and the verdict table
 
@@ -402,3 +402,4 @@ All pages sit under one parent nav item, "Monitor Livestream", and are open to a
 - v1 + sample layout geometry: the table now says that `screen`, `area`, `rows` and `columns` of `LayoutSnapshot` are sample values until the grid layout exists. The mpv first-frame wait ends at 20 s even while a pipe answer is pending. Response shapes are unchanged.
 - v1 + product name: the service is called Monitor Livestream in every text (OpenAPI title and description, logs, installer, docs). Identifiers stay: `product: "live-qc"`, the `LiveQC` data folder, the executable and installer file names, the pipe prefix and the admin routes. Response shapes are unchanged.
 - v1 + grid layout: `screen`, `area`, `rows`, `columns` and `visible` of `LayoutSnapshot` are real, as in the Python tool; `visible` on `GET /wall` follows. Response shapes are unchanged.
+- v1 + bundled tools: the installer ships mpv and FFmpeg beside the executable, and an installed service finds FFmpeg there after the data folder's `tools`. Response shapes are unchanged.

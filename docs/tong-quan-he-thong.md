@@ -210,7 +210,7 @@ Mỗi lần resolve có một ngân sách (mặc định 25 s) dùng chung cho m
 
 1. Gọi room API `https://www.tiktok.com/api-live/user/room/?...&uniqueId=<username>`.
 2. Chọn stream theo chất lượng từ `origin` xuống `ld`, ưu tiên FLV.
-3. Nếu room API thất bại thì chạy yt-dlp ẩn, với **một ngân sách riêng**, để room API dùng hết thời gian cũng không làm fallback bị đói. yt-dlp được tìm trong `<data>/tools` rồi đến `PATH`, và tối đa 2 tiến trình yt-dlp chạy cùng lúc. yt-dlp báo "not currently live" thì kết quả là `offline`.
+3. Nếu room API thất bại thì chạy yt-dlp ẩn, với **một ngân sách riêng**, để room API dùng hết thời gian cũng không làm fallback bị đói. yt-dlp được tìm trong `<data>/tools`, rồi (bản cài) thư mục `tools` cạnh exe, rồi đến `PATH`, và tối đa 2 tiến trình yt-dlp chạy cùng lúc. yt-dlp báo "not currently live" thì kết quả là `offline`.
 
 **Shopee qua cookie** ([../src/modules/resolvers/shopee/](../src/modules/resolvers/shopee/)):
 
@@ -286,7 +286,7 @@ Vòng lặp của một job ([../src/modules/detection/services/detection-job.ts
 - mpv.net được chạy với `--process-instance=multi`. Nó bỏ qua `--vo=null`, nên khi ẩn nó chỉ bị tắt tiếng và vẫn mở cửa sổ (giống bản Python).
 - `PlayerLocator` tìm theo thứ tự: mpv bundled cạnh exe (chỉ khi chạy bản đóng gói), `PATH`, winget, Program Files, khoá Uninstall trong registry (HKCU, HKLM), scoop, mpv.net. Kết quả được nhớ lại; nếu không thấy thì 30 s sau tìm lại.
 
-**Detector FFmpeg**: cứ 30 s chụp một frame, mỗi lần tối đa 20 s; không giữ player kết nối. FFmpeg được tìm trong `<data>/tools` rồi đến `PATH`.
+**Detector FFmpeg**: cứ 30 s chụp một frame, mỗi lần tối đa 20 s; không giữ player kết nối. FFmpeg được tìm trong `<data>/tools`, rồi (bản cài) thư mục `tools` cạnh exe, nơi installer đặt sẵn một bản FFmpeg LGPL, rồi đến `PATH`.
 
 **Quy tắc verdict:**
 
@@ -407,7 +407,7 @@ Thư mục dữ liệu do `resolveDataDir()` quyết định:
 ├── shopee_cookies.json     # BÍ MẬT: SPC_SC_SESSION theo user_id
 ├── backend_session.json    # BÍ MẬT: địa chỉ backend, cặp token, tóm tắt user admin
 ├── mpv_layout.json         # settings layout/detector (định dạng Python)
-├── tools/                  # (tuỳ chọn) yt-dlp.exe, ffmpeg.exe, được tìm trước PATH
+├── tools/                  # (tuỳ chọn) yt-dlp.exe, ffmpeg.exe; được tìm trước bản đi kèm installer và trước PATH
 ├── runtime/                # chỉ service TypeScript dùng
 │   ├── frames/<key>/latest.jpg
 │   ├── mpv-config/<key>/
@@ -471,6 +471,7 @@ Tên phase trong cột thứ hai là tên dùng trong kế hoạch.
 | `feature/duypham-ts-cleanup` | Dọn code | Gom helper trùng (`safeErrorMessage`, `readJsonObject`, `isFile`, `textOf`, `toPlatform`, `settleWithin`), dùng `URL.parse` thay `parseUrl`, gộp hằng số trùng, bỏ field/option/export không ai đọc, dùng chung helper test. Script build exe đọc `node.exe` một lần; installer nhận tên thư mục qua `/D`. | Không đổi hành vi, không đổi OpenAPI. |
 | `feature/duypham-ts-cleanup` | Tài liệu | File này. | |
 | `feature/duypham-ts-grid-desktop-window` | Phase 4b: lưới thật | `gridDimensions` theo `dimensions` của Python (giữ cạnh đã đặt, cạnh 0 tự giãn, cả hai 0 thì chọn số cột cho video lớn nhất theo `aspect`). Work area màn hình chính đọc qua PowerShell (DPI-aware, pixel vật lý) một lần khi khởi động. `area` lấy từ settings khi có `width` và `height`. Tile vượt lưới có `visible: false`, `/wall` theo đó. | Đọc một lần để request đọc không bao giờ chạy tiến trình. Fallback 1920 x 1080 như Python. |
+| `feature/duypham-ts-grid-desktop-window` | Phase 5: đóng gói | Script `stage-tools.mjs` tải mpv 0.42.0 (bản chính thức) và FFmpeg n8.1.3 LGPL (BtbN) theo sha256 đã ghim, đặt vào `mpv\`, `tools\` cạnh exe cùng license và `THIRD-PARTY-NOTICES.txt`. `ToolLocator` tìm thêm thư mục `tools` cạnh exe. Installer xoá các thư mục này trước khi cài đè. `npm run package` là lệnh phát hành duy nhất (exe, installer, `latest.json`). | Không thêm header Private Network Access: Chrome đã thay nó bằng quyền Local Network Access. Không kèm yt-dlp. Chưa có bước ký số. |
 
 Mỗi phase đều đi qua cùng một vòng: implement → lint, tsc, toàn bộ test, build → review nhiều lane + senior QC → sửa đến khi không còn finding MEDIUM trở lên → commit vào nhánh của phase trong chuỗi. Không phase nào merge thẳng vào `dev` hay `master`.
 
@@ -527,12 +528,13 @@ Mọi thứ còn lại trong phần detection đều giống bản Python (`live
 
 ## 9. Giới hạn hiện tại và việc tiếp theo
 
-Trạng thái hiện tại: Phase 1 đến 4b đã xong và nằm trên chuỗi nhánh `feature/duypham-ts-*`. Mọi endpoint đều là thật.
+Trạng thái hiện tại: Phase 1 đến 5 đã xong và nằm trên chuỗi nhánh `feature/duypham-ts-*`. Mọi endpoint đều là thật.
 
 **Giới hạn đang có:**
 
 - `screen` chỉ đọc khi service khởi động.
-- Installer **chưa đóng gói** mpv, FFmpeg hay yt-dlp. `PlayerLocator` đã tìm bản mpv bundled trước, nhưng build chưa đặt mpv vào. FFmpeg và yt-dlp chỉ được tìm trong `<data>/tools` và `PATH`. Trên máy operator hiện phải tự cài (ví dụ `scripts/setup_mpv.ps1` cho mpv).
+- Installer đóng gói sẵn mpv 0.42.0 (`mpv\`) và FFmpeg LGPL (`tools\`) kèm license (`licenses\`), nhưng **không** kèm yt-dlp: TikTok chỉ có fallback yt-dlp khi operator tự đặt `yt-dlp.exe` vào `<data>/tools` hoặc `PATH`.
+- Installer chưa ký số; chưa kiểm tra trên máy sạch (SmartScreen, Defender).
 - `show_mpv: true` mở các cửa sổ mpv rời, chưa xếp lưới.
 - Bản cài không có cách đặt `ALLOWED_ORIGINS` hay `AUTO_LIVES_BACKEND_URL` theo môi trường, ngoài việc tự tạo `.env` trong thư mục dữ liệu.
 - Không giới hạn số job đồng thời (chỉ yt-dlp tối đa 2). Không tự restart khi crash; lựa chọn monitor mất sau khi restart.
@@ -541,7 +543,7 @@ Trạng thái hiện tại: Phase 1 đến 4b đã xong và nằm trên chuỗi 
 
 **Việc tiếp theo:**
 
-1. **Phase 5**: đóng gói mpv, FFmpeg, yt-dlp cạnh file exe (kèm license), header Private Network Access, script phát hành, kiểm tra trên máy sạch (không console, SmartScreen, Defender), pilot với operator.
+1. **Trước khi phát hành**: kiểm tra trên máy sạch (không console, SmartScreen, Defender), pilot với operator, quyết định có kèm yt-dlp và có ký số không.
 2. **Phase 6**: cửa sổ mpv desktop, gồm một cửa sổ Win32 chứa các tile và mpv `--wid` vào từng tile.
 3. **Phase 7**: chạy parity, chạy song song một thời gian, rồi gỡ bản Python và merge `dev` vào `master`.
 4. Sau migration, các tính năng dự kiến: kiểm tra giỏ hàng, sản phẩm ghim, thanh mức âm thanh. Mỗi tính năng bắt đầu bằng research.

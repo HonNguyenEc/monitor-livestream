@@ -13,6 +13,8 @@ npm test
 npm run package    # build/installer/LiveQC-Setup-<version>.exe (needs Inno Setup 6)
 ```
 
+`npm run package` downloads mpv 0.42.0 and an LGPL FFmpeg build at pinned versions, checks their sha256 (cached in `build/downloads`), and ships them with their licenses in `mpv\`, `tools\` and `licenses\` beside the executable. To change a version, edit `DOWNLOADS` in `scripts/package/stage-tools.mjs` and `scripts/package/THIRD-PARTY-NOTICES.txt` together.
+
 Settings come from `.env` in the data folder (`.env.example` lists them): the repo root when run from source, `%LOCALAPPDATA%\LiveQC\data` when installed. The API contract is [docs/contract/live-qc-api.md](docs/contract/live-qc-api.md), with the generated [docs/openapi/live-qc.json](docs/openapi/live-qc.json) (`npm run openapi:export`).
 
 ## Python feasibility demo
