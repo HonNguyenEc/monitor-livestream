@@ -1,3 +1,5 @@
+import { win32 } from 'node:path';
+
 export const HIDDEN_PROCESS_LOG_CONTEXT = 'HiddenProcess';
 export const PROCESS_SUCCESS_EXIT_CODE = 0;
 export const DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -9,12 +11,15 @@ export const KILL_TIMEOUT_MS = 10_000;
 export const PROCESS_NOT_FOUND_ERRNO = 'ESRCH';
 export const PROCESS_QUERY_LOG_CONTEXT = 'ProcessQuery';
 export const PROCESS_QUERY_ERROR_EXCERPT = 300;
-export const TASKKILL_EXE = 'taskkill';
+// Full paths: a bare name is looked up in the working and app folders first, and the orphan sweep matches
+// the `.exe` image name the process query reports.
+const SYSTEM32 = win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
+export const TASKKILL_EXE = win32.join(SYSTEM32, 'taskkill.exe');
 /** taskkill says 128 for a process that no longer exists, which is as good as killed. */
 export const TASKKILL_NOT_FOUND_EXIT = 128;
 export const taskkillArgs = (pid: number): string[] => ['/T', '/F', '/PID', String(pid)];
 
-export const POWERSHELL_EXE = 'powershell';
+export const POWERSHELL_EXE = win32.join(SYSTEM32, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 export const PROCESS_QUERY_TIMEOUT_MS = 20_000;
 /** One query for every pid: name and creation time (ms since epoch) of the ones that run. */
 export const processQueryArgs = (pids: readonly number[]): string[] => [

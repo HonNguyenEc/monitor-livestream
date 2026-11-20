@@ -12,6 +12,7 @@ import { safeErrorMessage } from '../../../common/utils/safe-error-message';
 import { DATA_DIR } from '../../../config/data-dir.module';
 import { framePathOf } from '../../../config/runtime-artifacts';
 import { BackendSyncStore } from '../../backend';
+import { ClusterWindowService } from '../../cluster-window';
 import { DetectionSnapshot, DetectionStateStore } from '../../detection-state';
 import { ResolverService } from '../../resolvers';
 import { LayoutSettingsStore } from '../../settings';
@@ -44,6 +45,7 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
     @Inject(FRAME_DETECTORS) detectors: FrameDetector[],
     backend: BackendSyncStore,
     @Inject(DATA_DIR) dataDir: string,
+    private readonly clusterWindow: ClusterWindowService,
   ) {
     this.context = {
       store,
@@ -71,17 +73,22 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
   /** Starts the job of a channel, or answers the state of the one already running. */
   async start(channel: Channel): Promise<DetectionSnapshot> {
     const { key } = channel;
+    const stops = this.stopRequests.get(key);
     await this.stopping.get(key);
-    // Nothing starts once shutdown began: its stop pass may already be over.
-    if (this.destroying || this.jobs.has(key)) return this.store.get(key);
+    // Nothing starts once shutdown began (its stop pass may be over), nor after a stop asked for while this start waited.
+    if (this.destroying || this.jobs.has(key) || this.stopRequests.get(key) !== stops) {
+      return this.store.get(key);
+    }
     // A key that ended in `error` keeps its record until restarted; deleting it first also puts it last in start order.
     this.store.delete(key);
     this.store.update(key, { jobState: JobState.RETRYING, status: LiveStatus.CHECKING });
     const job = new DetectionJob(channel, this.context);
     this.jobs.set(key, job);
+    this.clusterWindow.join(key, channel.label);
     job.start();
     void job.finished.then(() => {
       if (this.jobs.get(key) === job) this.jobs.delete(key);
+      this.clusterWindow.leave(key);
     });
     return this.store.get(key);
   }

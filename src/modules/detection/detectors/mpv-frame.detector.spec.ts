@@ -56,7 +56,7 @@ describe('MpvFrameDetector', () => {
   let kill: jest.Mock;
   let forget: jest.Mock;
   let settings: { get: jest.Mock };
-  let clusterWindow: { videoWid: jest.Mock; release: jest.Mock };
+  let clusterWindow: { videoWid: jest.Mock };
   let playerGet: jest.Mock;
   let report: jest.Mocked<DetectorReport>;
   let detector: MpvFrameDetector;
@@ -78,7 +78,7 @@ describe('MpvFrameDetector', () => {
     forget = jest.fn();
     playerGet = jest.fn().mockResolvedValue(PLAYER);
     settings = { get: jest.fn().mockResolvedValue({ show_mpv: false }) };
-    clusterWindow = { videoWid: jest.fn().mockResolvedValue(4242), release: jest.fn() };
+    clusterWindow = { videoWid: jest.fn().mockResolvedValue(4242) };
     report = { checking: jest.fn(), frame: jest.fn() };
     detector = new MpvFrameDetector(
       { get: playerGet, forget } as unknown as MpvPlayerProvider,
@@ -152,18 +152,16 @@ describe('MpvFrameDetector', () => {
     await ended;
   });
 
-  it('draws into its tile of the mpv window, and gives the tile back when the run ends', async () => {
+  it("draws into its job's tile of the mpv window", async () => {
     settings.get.mockResolvedValue({ show_mpv: true, enabled: true });
     const ended = run();
     await tick(0);
 
-    expect(clusterWindow.videoWid).toHaveBeenCalledWith(channel.key, channel.label);
+    expect(clusterWindow.videoWid).toHaveBeenCalledWith(channel.key);
     expect(launch.mock.calls[0][1]).toEqual(expect.arrayContaining(['--wid=4242']));
     expect(launch.mock.calls[0][1]).not.toContain('--force-window=yes');
-    expect(clusterWindow.release).not.toHaveBeenCalled();
     controller.abort();
     await ended;
-    expect(clusterWindow.release).toHaveBeenCalledWith(channel.key);
   });
 
   it('opens its own window when the mpv window gives no tile', async () => {
@@ -175,7 +173,6 @@ describe('MpvFrameDetector', () => {
     expect(launch.mock.calls[0][1]).toEqual(expect.arrayContaining(['--force-window=yes']));
     controller.abort();
     await ended;
-    expect(clusterWindow.release).not.toHaveBeenCalled();
   });
 
   it('never asks a tile for mpv.net, which cannot draw into another window', async () => {

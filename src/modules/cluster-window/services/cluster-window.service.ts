@@ -17,7 +17,7 @@ import {
   FALLBACK_CLIENT_SIZE,
 } from '../constants/cluster-window.constants';
 import { FromWindow } from '../models/cluster-window-messages';
-import { clusterView } from '../utils/cluster-view';
+import { clusterView, wantsWindow } from '../utils/cluster-view';
 import {
   CLUSTER_WINDOW_LAUNCHER,
   ClusterWindowLauncher,
@@ -29,20 +29,26 @@ interface Size {
   height: number;
 }
 
+interface Tile {
+  label: string;
+  holders: number;
+  /** The tile's handle once the window was asked for it; null until then and after the window restarts. */
+  wid: Promise<number | null> | null;
+}
+
 /**
- * `MpvLayout` and `ContainerWindow` of mpv_layout.py: one desktop window that holds every shown mpv
- * as a grid tile. A channel joins when its mpv asks for a tile and leaves when that mpv stops; the
- * window follows the live states and the layout settings, and a move or resize by the operator is
- * saved as the window's place.
+ * `MpvLayout` and `ContainerWindow` of mpv_layout.py: one desktop window with a grid tile for every
+ * channel whose job runs, "○ chờ live" until its mpv draws into it. A channel joins when its job
+ * starts and leaves when the job ends; the window follows the live states and the layout settings,
+ * and a move or resize by the operator is saved as the window's place.
  */
 @Injectable()
 export class ClusterWindowService implements OnModuleDestroy {
   private readonly logger = new Logger(ClusterWindowService.name);
   private starting: Promise<ClusterWindowProcess | null> | null = null;
   private window: ClusterWindowProcess | null = null;
-  /** Joined tiles in join order. A restarted job's player can ask before the old one released, so a tile counts its holders. */
-  private readonly joined = new Map<string, { label: string; holders: number }>();
-  private readonly asking = new Map<string, Promise<number | null>>();
+  /** Joined tiles in join order. A restarted job can join before the old one has left, so a tile counts its holders. */
+  private readonly joined = new Map<string, Tile>();
   private readonly answers = new Map<string, (wid: number) => void>();
   private size: Size | null = null;
   private lastView = '';
@@ -55,31 +61,19 @@ export class ClusterWindowService implements OnModuleDestroy {
     private readonly detection: DetectionStateStore,
   ) {}
 
-  /** The handle mpv draws into for this channel (`--wid`); null when the window cannot be had, and mpv then opens its own. Each handle given out needs one `release`. */
-  async videoWid(key: string, label: string): Promise<number | null> {
-    if (this.destroyed) return null;
-    const starting = (this.starting ??= this.start());
-    const window = await starting;
-    if (!window) {
-      // The next shown player tries again.
-      if (this.starting === starting) this.starting = null;
-      return null;
+  /** A channel's job started; it gets a tile, and the window opens if the settings show it. Each join needs one `leave`. */
+  join(key: string, label: string): void {
+    const tile = this.joined.get(key);
+    if (tile) {
+      tile.holders += 1;
+      return;
     }
-    if (this.destroyed) return null;
-    let asking = this.asking.get(key);
-    if (!asking) {
-      asking = this.ask(window, key).finally(() => this.asking.delete(key));
-      this.asking.set(key, asking);
-    }
-    const wid = await asking;
-    if (wid === null || this.window !== window) return null;
-    this.joined.set(key, { label, holders: (this.joined.get(key)?.holders ?? 0) + 1 });
-    void this.sync();
-    return wid;
+    this.joined.set(key, { label, holders: 1, wid: null });
+    void this.open();
   }
 
-  /** A player that got a handle stopped; the tile goes once no player holds it. */
-  release(key: string): void {
+  /** A channel's job ended; the tile goes once no job holds it. */
+  leave(key: string): void {
     const tile = this.joined.get(key);
     if (!tile) return;
     if (tile.holders > 1) {
@@ -87,8 +81,19 @@ export class ClusterWindowService implements OnModuleDestroy {
       return;
     }
     this.joined.delete(key);
-    this.window?.send({ type: 'remove', key });
+    if (tile.wid) this.window?.send({ type: 'remove', key });
     void this.sync();
+  }
+
+  /** The handle a joined channel's mpv draws into (`--wid`); null when the window or the tile cannot be had, and mpv then opens its own. */
+  async videoWid(key: string): Promise<number | null> {
+    const tile = this.joined.get(key);
+    if (this.destroyed || !tile) return null;
+    const window = await this.ensureWindow();
+    if (!window || this.window !== window || this.joined.get(key) !== tile) return null;
+    tile.wid ??= this.ask(window, key);
+    const wid = await tile.wid;
+    return this.window === window && this.joined.get(key) === tile ? wid : null;
   }
 
   /** The window's client area while it runs and has reported one; the layout grid is sized on it, as in Python. */
@@ -103,6 +108,25 @@ export class ClusterWindowService implements OnModuleDestroy {
     // Cleared first, so the exit that follows is not reported as a crash.
     this.window = null;
     window?.stop();
+  }
+
+  /** Opens the window for the joined tiles once the settings would show it; otherwise it waits for a shown player. */
+  private async open(): Promise<void> {
+    if (this.window || this.destroyed) {
+      void this.sync();
+      return;
+    }
+    const settings = await this.settings.read();
+    if (settings && wantsWindow(settings) && (await this.ensureWindow())) void this.sync();
+  }
+
+  private async ensureWindow(): Promise<ClusterWindowProcess | null> {
+    if (this.destroyed) return null;
+    const starting = (this.starting ??= this.start());
+    const window = await starting;
+    // The next join or shown player tries again.
+    if (!window && this.starting === starting) this.starting = null;
+    return window;
   }
 
   private async ask(window: ClusterWindowProcess, key: string): Promise<number | null> {
@@ -140,6 +164,10 @@ export class ClusterWindowService implements OnModuleDestroy {
       window.kill();
       return null;
     }
+    if (this.destroyed) {
+      window.stop();
+      return null;
+    }
     this.window = window;
     this.timer = setInterval(() => void this.sync(), CLUSTER_WINDOW_SYNC_MS);
     return window;
@@ -153,7 +181,8 @@ export class ClusterWindowService implements OnModuleDestroy {
     this.starting = null;
     this.size = null;
     this.lastView = '';
-    this.joined.clear();
+    // The jobs still run; a new window asks for their tiles again.
+    for (const tile of this.joined.values()) tile.wid = null;
   }
 
   private handle(message: FromWindow): void {
@@ -180,8 +209,11 @@ export class ClusterWindowService implements OnModuleDestroy {
     const window = this.window;
     if (!window) return;
     try {
-      const settings = await this.settings.get();
-      if (this.window !== window) return;
+      // An unreadable file would turn the window into the defaults (maximized) and that place would then be saved.
+      const settings = await this.settings.read();
+      if (!settings || this.window !== window) return;
+      // A waiting channel needs its tile in the window too, before any mpv draws into it.
+      for (const [key, tile] of this.joined) tile.wid ??= this.ask(window, key);
       const joined = [...this.joined].map(([key, { label }]) => ({
         key,
         label,

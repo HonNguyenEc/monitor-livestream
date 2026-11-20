@@ -1,6 +1,7 @@
 import { ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
+import { isPlainObject } from '../../../common/utils/is-plain-object';
 import { FromWindow, ToWindow } from '../models/cluster-window-messages';
 
 /** The running window helper, spoken to in JSON lines over its stdin and stdout. */
@@ -28,13 +29,15 @@ export function clusterWindowProcess(child: ChildProcess): ClusterWindowProcess 
   child.stdin?.on('error', () => undefined);
   if (child.stdout) {
     createInterface({ input: child.stdout }).on('line', (line) => {
-      let message: FromWindow;
+      let message: unknown;
       try {
-        message = JSON.parse(line) as FromWindow;
+        message = JSON.parse(line);
       } catch {
         return;
       }
-      for (const listener of listeners) listener(message);
+      // A listener throwing inside the readline handler would take the whole service down.
+      if (!isPlainObject(message) || typeof message.type !== 'string') return;
+      for (const listener of listeners) listener(message as unknown as FromWindow);
     });
   }
   return {

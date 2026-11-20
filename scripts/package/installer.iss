@@ -94,10 +94,11 @@ var
 begin
   // Without the user filter, an admin running Setup would also stop other users' instances.
   Exec(ExpandConstant('{sys}\taskkill.exe'), ExpandConstant('/T /F /FI "USERNAME eq {username}" /IM {#ExeName}'), '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  // An mpv or ffmpeg orphaned by a crash keeps its file locked; players started from elsewhere are left alone.
+  // An mpv or ffmpeg orphaned by a crash keeps its file locked; players started from elsewhere are left alone,
+  // and the name filter keeps a /DIR= pointed at a shared folder from stopping other programs.
   AppDir := ExpandConstant('{app}');
   StringChangeEx(AppDir, '''', '''''', True);
-  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -NonInteractive -Command "Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith(''' + AppDir + '\'', [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -NonInteractive -Command "Get-Process -Name mpv, ffmpeg, live-qc-service -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith(''' + AppDir + '\'', [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
 function ServiceRunning: Boolean;

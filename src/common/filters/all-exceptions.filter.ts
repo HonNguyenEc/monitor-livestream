@@ -28,7 +28,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const reply = http.getResponse<FastifyReply>();
     const request = http.getRequest<FastifyRequest>();
     const { status, code, message } = this.describe(exception);
-    if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+    if (exception instanceof DomainException && status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+      // An expected outcome such as a stream that cannot be resolved: no stack, the admin retries it.
+      this.logger.warn(`${request.method} ${request.url}: ${code}`);
+    } else if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
       this.logger.error(`${request.method} ${request.url} failed`, (exception as Error)?.stack);
     }
     reply.status(status).send(errorResponse(code, message, String(request.id)));

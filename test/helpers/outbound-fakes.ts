@@ -53,8 +53,9 @@ export const fakeMpvPlayerProvider = { get: () => Promise.resolve(null), forget:
 
 /** No desktop window: a shown mpv gets no tile and opens its own window. */
 export const fakeClusterWindow = {
+  join: () => undefined,
+  leave: () => undefined,
   videoWid: () => Promise.resolve(null),
-  release: () => undefined,
   clientSize: () => null,
   onModuleDestroy: () => undefined,
 };

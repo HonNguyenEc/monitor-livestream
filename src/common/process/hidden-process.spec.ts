@@ -2,6 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 
 import { execFileHidden, killProcessTree, spawnHidden } from './hidden-process';
+import { TASKKILL_EXE } from './process.constants';
 
 jest.mock('node:child_process', () => ({ execFile: jest.fn(), spawn: jest.fn() }));
 
@@ -69,7 +70,7 @@ describe('hidden-process', () => {
 
       expect(await result).toBe(confirmed);
       expect(spawnMock).toHaveBeenCalledWith(
-        'taskkill',
+        TASKKILL_EXE,
         ['/T', '/F', '/PID', '42'],
         expect.objectContaining({ windowsHide: true }),
       );

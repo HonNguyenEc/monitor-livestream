@@ -179,13 +179,16 @@ describe('BackendPlayUrlResolver', () => {
       });
     });
 
-    it('fails with no_play_url when the session is live but gives no URL', async () => {
-      api.playUrl.mockResolvedValue(answer({ playUrl: '' }));
+    it.each(['', '--script=x.lua', 'file:///C:/x.flv'])(
+      'fails with no_play_url when the session is live but gives no http(s) URL (%j)',
+      async (playUrl) => {
+        api.playUrl.mockResolvedValue(answer({ playUrl }));
 
-      const result = await resolver.resolve(REQUEST);
+        const result = await resolver.resolve(REQUEST);
 
-      expect(result).toMatchObject({ ok: false, code: ResolveFailureCode.NO_PLAY_URL });
-    });
+        expect(result).toMatchObject({ ok: false, code: ResolveFailureCode.NO_PLAY_URL });
+      },
+    );
 
     it('reads a 400 as a brand without an API session, not as a failure', async () => {
       api.playUrl.mockRejectedValue(failure(HttpStatus.BAD_REQUEST));

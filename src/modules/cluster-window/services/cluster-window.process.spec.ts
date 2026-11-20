@@ -1,4 +1,6 @@
-import { spawn } from 'node:child_process';
+import { ChildProcess, spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 
 import { POWERSHELL_EXE } from '../../../common/process/process.constants';
 import {
@@ -10,6 +12,23 @@ import { clusterWindowProcess } from './cluster-window.process';
 
 // Runs the real helper, never shown: a slip in the C# source or the encoded command shows only when PowerShell compiles it.
 const itOnWindows = process.platform === 'win32' ? it : it.skip;
+
+describe('clusterWindowProcess', () => {
+  it('passes on only JSON objects with a type, so a stray line cannot throw in a listener', async () => {
+    const stdout = new PassThrough();
+    const child = Object.assign(new EventEmitter(), { stdout, stdin: new PassThrough() });
+    const window = clusterWindowProcess(child as unknown as ChildProcess);
+    const messages: FromWindow[] = [];
+    window.onMessage((message) => messages.push(message));
+
+    stdout.end(
+      ['null', '5', '"x"', '{"no":"type"}', 'not json', '{"type":"ready"}', ''].join('\n'),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(messages).toEqual([{ type: 'ready' }]);
+  });
+});
 
 describe('the mpv window helper', () => {
   itOnWindows(

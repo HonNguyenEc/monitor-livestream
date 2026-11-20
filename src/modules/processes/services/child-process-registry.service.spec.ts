@@ -7,6 +7,7 @@ import { Test } from '@nestjs/testing';
 import * as jsonFile from '../../../common/fs/json-file';
 import { killProcessTree, spawnHidden } from '../../../common/process/hidden-process';
 import { inspectProcesses } from '../../../common/process/process-image';
+import { POWERSHELL_EXE } from '../../../common/process/process.constants';
 import { DATA_DIR } from '../../../config/data-dir.module';
 import { childPidsPathOf } from '../../../config/runtime-artifacts';
 import {
@@ -91,6 +92,21 @@ describe('ChildProcessRegistry', () => {
     child.emit('exit');
     await afterSaved(async () => expect(await recorded()).toEqual([]));
   });
+
+  (process.platform === 'win32' ? it : it.skip)(
+    'records the PowerShell helper under the image name the process query reports, so a sweep can match it',
+    async () => {
+      spawnMock.mockReturnValue(fakeChild(4343));
+
+      registry.launch(POWERSHELL_EXE, ['-NoProfile']);
+
+      await afterSaved(async () =>
+        expect(await recorded()).toEqual([
+          { pid: 4343, image: 'powershell.exe', launchedAtMs: expect.any(Number) },
+        ]),
+      );
+    },
+  );
 
   it('does not track a child that failed to start', async () => {
     spawnMock.mockReturnValue(fakeChild(undefined));

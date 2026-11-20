@@ -61,6 +61,7 @@ describe('clusterView', () => {
     ['no tile', [], settings()],
     ['show_mpv off', [tile('a', true)], settings({ show_mpv: false })],
     ['the FFmpeg detector', [tile('a', true)], settings({ detector: Detector.FFMPEG })],
+    ['the grid window off', [tile('a', true)], settings({ enabled: false })],
     ['only a non-live tile under live_only', [tile('a', false)], settings({ live_only: true })],
   ])('is hidden with %s', (_case, joined, layout) => {
     expect(clusterView(joined, layout, SIZE).show).toBe(false);

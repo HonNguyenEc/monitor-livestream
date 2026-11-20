@@ -45,11 +45,14 @@ public sealed class ClusterWindow : Form {
       settle.Stop(); settle.Start();
     };
     Move += delegate { settle.Stop(); settle.Start(); };
+    // Task Manager's "End task" and other tools close with a reason other than UserClosing; only the service ends the window.
     FormClosing += (s, e) => {
-      if (e.CloseReason != CloseReason.UserClosing) return;
+      if (e.CloseReason == CloseReason.ApplicationExitCall || e.CloseReason == CloseReason.WindowsShutDown) return;
       e.Cancel = true;
       WindowState = FormWindowState.Minimized;
     };
+    // A window closed anyway takes its tile handles with it; exiting lets the service start a new one.
+    FormClosed += delegate { Application.Exit(); };
   }
 
   void Send(Dictionary<string, object> message) {

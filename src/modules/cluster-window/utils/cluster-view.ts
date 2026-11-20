@@ -9,10 +9,19 @@ export interface JoinedTile {
   live: boolean;
 }
 
+/** Shown mpv players draw into the window: the mpv detector, `show_mpv` and the grid window all on. */
+export function wantsWindow({
+  detector,
+  show_mpv,
+  enabled,
+}: Pick<LayoutSettings, 'detector' | 'show_mpv' | 'enabled'>): boolean {
+  return detector === Detector.MPV && show_mpv && enabled;
+}
+
 /**
  * `MpvLayout.view` and the visibility rule of `ContainerWindow._draw` in mpv_layout.py: live tiles
  * first (join order within each group), only live ones with `live_only`, tiles past rows × columns
- * not visible, and the window shown only while a shown mpv has a visible tile.
+ * not visible, and the window shown only while `wantsWindow` holds and a tile is visible.
  */
 export function clusterView(
   joined: readonly JoinedTile[],
@@ -28,10 +37,10 @@ export function clusterView(
     live: t.live,
     visible: index < rows * columns,
   }));
-  const { x, y, width, height, gap, ontop, detector, show_mpv } = settings;
+  const { x, y, width, height, gap, ontop } = settings;
   return {
     type: 'view',
-    show: detector === Detector.MPV && show_mpv && tiles.some((t) => t.visible),
+    show: wantsWindow(settings) && tiles.some((t) => t.visible),
     ontop,
     x,
     y,

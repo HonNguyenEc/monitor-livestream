@@ -44,7 +44,7 @@ class FakeWindow implements ClusterWindowProcess {
 describe('ClusterWindowService', () => {
   let windows: FakeWindow[];
   let saved: LayoutSettings;
-  let settings: { get: jest.Mock; update: jest.Mock };
+  let settings: { get: jest.Mock; read: jest.Mock; update: jest.Mock };
   let detection: DetectionStateStore;
   let service: ClusterWindowService;
 
@@ -54,6 +54,7 @@ describe('ClusterWindowService', () => {
     saved = { ...DEFAULT_LAYOUT_SETTINGS, show_mpv: true };
     settings = {
       get: jest.fn(() => Promise.resolve(saved)),
+      read: jest.fn(() => Promise.resolve(saved)),
       update: jest.fn((changes: Partial<LayoutSettings>) => {
         saved = { ...saved, ...changes };
         return Promise.resolve({ previous: saved, next: saved });
@@ -76,11 +77,67 @@ describe('ClusterWindowService', () => {
   });
 
   const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+  /** A job joins and its shown mpv asks for the tile handle. */
+  const shown = (key: string, label: string): Promise<number | null> => {
+    service.join(key, label);
+    return service.videoWid(key);
+  };
+
+  it('opens the window for a channel whose job waits, with a "chờ live" tile', async () => {
+    service.join('a', 'Shop A');
+    await settle();
+    await settle();
+
+    expect(windows).toHaveLength(1);
+    expect(windows[0].sent).toContainEqual({ type: 'tile', key: 'a' });
+    expect(windows[0].views().at(-1)).toMatchObject({
+      show: true,
+      tiles: [{ key: 'a', live: false, caption: expect.stringContaining('chờ live') }],
+    });
+  });
+
+  it('opens no window for a joined channel while the settings do not show mpv', async () => {
+    saved = { ...saved, show_mpv: false };
+    service.join('a', 'Shop A');
+    await settle();
+    await settle();
+
+    expect(windows).toEqual([]);
+  });
+
+  it('gives no handle to a channel whose job did not join', async () => {
+    expect(await service.videoWid('a')).toBeNull();
+    expect(windows).toEqual([]);
+  });
+
+  it('stops a window that becomes ready after the service was destroyed', async () => {
+    service.join('tiktok_a', 'A');
+    const asked = service.videoWid('tiktok_a');
+    service.onModuleDestroy();
+
+    expect(await asked).toBeNull();
+    expect(windows).toHaveLength(1);
+    await windows[0].exited;
+    expect(windows[0].views()).toEqual([]);
+  });
+
+  it('keeps the window as it is while the settings file cannot be read', async () => {
+    await shown('tiktok_a', 'A');
+    await settle();
+    const before = windows[0].views().length;
+    settings.read.mockResolvedValue(null);
+    saved = { ...saved, gap: 20 };
+
+    service.leave('tiktok_a');
+    await settle();
+
+    expect(windows[0].views()).toHaveLength(before);
+  });
 
   it('starts one window for every tile and hands out each tile handle', async () => {
     const [a, b] = await Promise.all([
-      service.videoWid('a', 'Shop A'),
-      service.videoWid('b', 'Shop B'),
+      shown('a', 'Shop A'),
+      shown('b', 'Shop B'),
     ]);
 
     expect(windows).toHaveLength(1);
@@ -90,8 +147,8 @@ describe('ClusterWindowService', () => {
   });
 
   it('shows the joined tiles, live first, and follows a live change', async () => {
-    await service.videoWid('a', 'Shop A');
-    await service.videoWid('b', 'Shop B');
+    await shown('a', 'Shop A');
+    await shown('b', 'Shop B');
     await settle();
     detection.update('b', { status: LiveStatus.LIVE });
     windows[0].emit({ type: 'size', width: 1000, height: 600 });
@@ -105,9 +162,9 @@ describe('ClusterWindowService', () => {
     expect(last?.show).toBe(true);
   });
 
-  it('removes a released tile and hides the window once none is left', async () => {
-    await service.videoWid('a', 'Shop A');
-    service.release('a');
+  it('removes the tile of a channel whose job left and hides the window once none is left', async () => {
+    await shown('a', 'Shop A');
+    service.leave('a');
     await settle();
 
     expect(windows[0].sent).toContainEqual({ type: 'remove', key: 'a' });
@@ -115,7 +172,7 @@ describe('ClusterWindowService', () => {
   });
 
   it('reports the client area for the layout grid only while the window runs', async () => {
-    await service.videoWid('a', 'Shop A');
+    await shown('a', 'Shop A');
     windows[0].emit({ type: 'size', width: 1280, height: 700 });
 
     expect(service.clientSize()).toEqual({ width: 1280, height: 700 });
@@ -125,7 +182,7 @@ describe('ClusterWindowService', () => {
   });
 
   it('saves the place the operator gives the window, and nothing when it did not change', async () => {
-    await service.videoWid('a', 'Shop A');
+    await shown('a', 'Shop A');
     windows[0].emit({ type: 'geometry', x: 50, y: 60, width: 900, height: 700 });
     await settle();
     windows[0].emit({ type: 'geometry', x: 50, y: 60, width: 900, height: 700 });
@@ -138,10 +195,10 @@ describe('ClusterWindowService', () => {
   it('gives no handle when the window does not answer, so mpv opens its own window', async () => {
     jest.useFakeTimers();
     try {
-      const asked = service.videoWid('a', 'Shop A');
+      const asked = shown('a', 'Shop A');
       await jest.advanceTimersByTimeAsync(0);
       windows[0].answersTiles = false;
-      const second = service.videoWid('b', 'Shop B');
+      const second = shown('b', 'Shop B');
       await jest.advanceTimersByTimeAsync(5_000);
 
       expect(await asked).toEqual(expect.any(Number));
@@ -152,20 +209,18 @@ describe('ClusterWindowService', () => {
   });
 
   it('starts a new window after the old one exits', async () => {
-    await service.videoWid('a', 'Shop A');
+    await shown('a', 'Shop A');
     windows[0].stop();
     await settle();
 
-    expect(await service.videoWid('a', 'Shop A')).toEqual(expect.any(Number));
+    expect(await shown('a', 'Shop A')).toEqual(expect.any(Number));
     expect(windows).toHaveLength(2);
   });
 
-  it('keeps a tile while the player of a restarted job still holds it', async () => {
-    const [first, second] = await Promise.all([
-      service.videoWid('a', 'Shop A'),
-      service.videoWid('a', 'Shop A'),
-    ]);
-    service.release('a');
+  it('keeps a tile while the old job of a restarted channel has not left yet', async () => {
+    const first = await shown('a', 'Shop A');
+    const second = await shown('a', 'Shop A');
+    service.leave('a');
     await settle();
 
     expect(first).toBe(second);
@@ -176,7 +231,7 @@ describe('ClusterWindowService', () => {
         .at(-1)
         ?.tiles.map((t) => t.key),
     ).toEqual(['a']);
-    service.release('a');
+    service.leave('a');
     expect(windows[0].sent).toContainEqual({ type: 'remove', key: 'a' });
   });
 
@@ -194,16 +249,18 @@ describe('ClusterWindowService', () => {
       detection,
     );
 
-    expect(await flaky.videoWid('a', 'Shop A')).toBeNull();
+    flaky.join('a', 'Shop A');
+    expect(await flaky.videoWid('a')).toBeNull();
     fail = false;
-    expect(await flaky.videoWid('a', 'Shop A')).toEqual(expect.any(Number));
+    expect(await flaky.videoWid('a')).toEqual(expect.any(Number));
     flaky.onModuleDestroy();
-    expect(await flaky.videoWid('b', 'Shop B')).toBeNull();
+    flaky.join('b', 'Shop B');
+    expect(await flaky.videoWid('b')).toBeNull();
     expect(launched).toHaveLength(1);
   });
 
   it('keeps the last client area while the window is minimized', async () => {
-    await service.videoWid('a', 'Shop A');
+    await shown('a', 'Shop A');
     windows[0].emit({ type: 'size', width: 1280, height: 700 });
     windows[0].emit({ type: 'size', width: 0, height: 0 });
 
@@ -211,7 +268,7 @@ describe('ClusterWindowService', () => {
   });
 
   it('does not save a place smaller than the settings allow, which would maximize the window', async () => {
-    await service.videoWid('a', 'Shop A');
+    await shown('a', 'Shop A');
     windows[0].emit({ type: 'geometry', x: 50, y: 60, width: 150, height: 700 });
     await settle();
 

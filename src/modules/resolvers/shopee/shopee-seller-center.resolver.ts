@@ -43,16 +43,9 @@ import {
   SHOPEE_REQUEST_FAILED_EVENT,
 } from './seller-center.constants';
 import { toSafeId } from '../../../common/utils/to-safe-id';
-import {
-  HTTP_URL_PROTOCOLS,
-  MSG_INVALID_JSON_BODY,
-} from '../../../common/constants/http.constants';
+import { MSG_INVALID_JSON_BODY } from '../../../common/constants/http.constants';
+import { isHttpUrl } from '../../../common/utils/is-http-url';
 import { PYTHON_NONE } from '../../../common/constants/python.constants';
-
-function isStreamUrl(value: string): boolean {
-  const url = URL.parse(value);
-  return url !== null && HTTP_URL_PROTOCOLS.includes(url.protocol);
-}
 
 // An outage is not an expired login, so the operator is not sent to paste a new cookie.
 function answerFailure(
@@ -180,7 +173,7 @@ export class ShopeeSellerCenterResolver implements PlatformResolver {
       );
     }
     const url = info.sessionStreamingUrl;
-    if (typeof url === 'string' && isStreamUrl(url)) {
+    if (typeof url === 'string' && isHttpUrl(url)) {
       return resolved([url], msgResolved(sessionId, safeError(String(info.sessionTitle || ''))));
     }
     return failed(ResolveFailureCode.NO_PLAY_URL, msgNoPlayUrl(sessionId));

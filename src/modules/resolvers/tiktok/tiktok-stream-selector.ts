@@ -1,4 +1,5 @@
 import { isPlainObject } from '../../../common/utils/is-plain-object';
+import { isHttpUrl } from '../../../common/utils/is-http-url';
 import { TIKTOK_QUALITIES, TIKTOK_STREAM_KINDS } from './tiktok.constants';
 
 export interface TikTokStreamChoice {
@@ -32,7 +33,7 @@ export function selectTikTokStream(room: JsonObject): TikTokStreamChoice | null 
     const main = isPlainObject(entry) ? entry['main'] : undefined;
     if (!isPlainObject(main)) continue;
     const urls = TIKTOK_STREAM_KINDS.map((kind) => main[kind]).filter(
-      (url): url is string => typeof url === 'string' && url.length > 0,
+      (url): url is string => typeof url === 'string' && isHttpUrl(url),
     );
     if (urls.length > 0) return { quality, urls };
   }

@@ -73,16 +73,10 @@ export class MpvFrameDetector implements FrameDetector {
     if (!mpv) return DetectorEnd.TOOL_MISSING;
     const { show_mpv: show, enabled } = await this.settings.get();
     const { channel } = run;
-    // mpv.net cannot draw into another window (as in Python); a shown mpv.exe gets a tile.
+    // mpv.net cannot draw into another window (as in Python); a shown mpv.exe draws into its job's tile.
     const wid =
-      show && enabled && isMpvExe(mpv.path)
-        ? await this.clusterWindow.videoWid(channel.key, channel.label)
-        : null;
-    try {
-      return await this.launchAndWatch(run, mpv, show, wid);
-    } finally {
-      if (wid !== null) this.clusterWindow.release(channel.key);
-    }
+      show && enabled && isMpvExe(mpv.path) ? await this.clusterWindow.videoWid(channel.key) : null;
+    return this.launchAndWatch(run, mpv, show, wid);
   }
 
   private async launchAndWatch(

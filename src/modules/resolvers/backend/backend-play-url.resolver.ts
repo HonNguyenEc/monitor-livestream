@@ -37,6 +37,7 @@ import {
   NO_API_SESSION_STATUS,
 } from './backend-play-url.constants';
 import { errorBackoffMs, liveTtlMs, notLiveTtlMs } from './backend-play-url-ttl';
+import { isHttpUrl } from '../../../common/utils/is-http-url';
 
 interface CacheEntry {
   untilMs: number;
@@ -178,7 +179,7 @@ export class BackendPlayUrlResolver implements PlatformResolver {
       const detail = msgNotLive(shownId, where, answer.shopeeStatus);
       return { result: failed(ResolveFailureCode.NOT_LIVE, detail), ttlMs: offTtl };
     }
-    if (!answer.playUrl) {
+    if (!answer.playUrl || !isHttpUrl(answer.playUrl)) {
       const detail = msgNoPlayUrl(shownId);
       return { result: failed(ResolveFailureCode.NO_PLAY_URL, detail), ttlMs: offTtl };
     }
