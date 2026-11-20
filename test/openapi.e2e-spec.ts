@@ -35,6 +35,7 @@ describe('OpenAPI document (e2e)', () => {
     paths: Record<string, unknown>;
     components: {
       schemas: Record<string, { properties: Record<string, Record<string, unknown>> }>;
+      securitySchemes: Record<string, unknown>;
     };
   };
 
@@ -66,6 +67,22 @@ describe('OpenAPI document (e2e)', () => {
     >[]) {
       for (const operation of Object.values(pathItem)) {
         expect(operation.responses).toHaveProperty('403');
+      }
+    }
+  });
+
+  it('asks for the bearer token on every operation but health', () => {
+    expect(document.components.securitySchemes).toEqual({
+      bearer: { type: 'http', scheme: 'bearer' },
+    });
+    for (const [path, pathItem] of Object.entries(document.paths) as [
+      string,
+      Record<string, { security?: unknown; responses: object }>,
+    ][]) {
+      const isHealth = path === apiPath('/health');
+      for (const operation of Object.values(pathItem)) {
+        expect(operation.security).toEqual(isHealth ? undefined : [{ bearer: [] }]);
+        expect('401' in operation.responses).toBe(!isHealth);
       }
     }
   });

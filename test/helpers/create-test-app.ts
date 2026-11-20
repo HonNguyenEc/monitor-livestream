@@ -4,6 +4,7 @@ import { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AppModule } from '../../src/app.module';
 import { configureApp, createFastifyAdapter } from '../../src/app.setup';
 import { DATA_DIR } from '../../src/config/data-dir.module';
+import { ACCESS_TOKEN } from '../../src/modules/auth';
 import { BackendHttpClient } from '../../src/modules/backend/clients/backend-http.client';
 import { backendConfig, toBackendConfig } from '../../src/modules/backend/config/backend.config';
 import { DEFAULT_BACKEND_URL } from '../../src/modules/backend/constants/backend.constants';
@@ -20,6 +21,7 @@ import { TikTokRoomClient } from '../../src/modules/resolvers/tiktok/tiktok-room
 import { YTDLP_RUNNER } from '../../src/modules/resolvers/ytdlp/ytdlp-runner';
 import { SellerCenterClient } from '../../src/modules/shopee/clients/seller-center.client';
 import { missingDataDir } from './data-dir';
+import { TEST_ACCESS_TOKEN } from './http';
 import {
   fakeChildProcessRegistry,
   fakeClusterWindow,
@@ -64,6 +66,8 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<NestF
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(DATA_DIR)
     .useValue(options.dataDir ?? missingDataDir())
+    .overrideProvider(ACCESS_TOKEN)
+    .useValue(TEST_ACCESS_TOKEN)
     .overrideProvider(SellerCenterClient)
     .useValue({ ...fakeSellerCenterClient, ...options.sellerCenter })
     .overrideProvider(BackendHttpClient)
