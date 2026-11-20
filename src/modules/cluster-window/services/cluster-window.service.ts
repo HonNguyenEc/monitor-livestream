@@ -32,8 +32,10 @@ interface Size {
 interface Tile {
   label: string;
   holders: number;
-  /** The tile's handle once the window was asked for it; null until then and after the window restarts. */
+  /** The tile's handle once the window was asked for it; null until then, after the window restarts and after an unanswered ask. */
   wid: Promise<number | null> | null;
+  /** The window failed to answer for it once; later retries are not logged again. */
+  warned: boolean;
 }
 
 /**
@@ -68,7 +70,7 @@ export class ClusterWindowService implements OnModuleDestroy {
       tile.holders += 1;
       return;
     }
-    this.joined.set(key, { label, holders: 1, wid: null });
+    this.joined.set(key, { label, holders: 1, wid: null, warned: false });
     void this.open();
   }
 
@@ -91,7 +93,7 @@ export class ClusterWindowService implements OnModuleDestroy {
     if (this.destroyed || !tile) return null;
     const window = await this.ensureWindow();
     if (!window || this.window !== window || this.joined.get(key) !== tile) return null;
-    tile.wid ??= this.ask(window, key);
+    tile.wid ??= this.ask(window, key, tile);
     const wid = await tile.wid;
     return this.window === window && this.joined.get(key) === tile ? wid : null;
   }
@@ -129,15 +131,23 @@ export class ClusterWindowService implements OnModuleDestroy {
     return window;
   }
 
-  private async ask(window: ClusterWindowProcess, key: string): Promise<number | null> {
-    const answer = new Promise<number>((resolve) => this.answers.set(key, resolve));
+  private async ask(window: ClusterWindowProcess, key: string, tile: Tile): Promise<number | null> {
+    let resolve: (wid: number) => void = () => undefined;
+    const answer = new Promise<number>((done) => (resolve = done));
+    this.answers.set(key, resolve);
     window.send({ type: 'tile', key });
     const wid = await settleWithin(answer, CLUSTER_WINDOW_WID_TIMEOUT_MS, null);
-    this.answers.delete(key);
+    // A rejoined channel may have asked again meanwhile; its resolver must stay.
+    if (this.answers.get(key) === resolve) this.answers.delete(key);
     if (wid === null) {
       // A late answer would leave a tile nobody holds.
       if (!this.joined.has(key)) window.send({ type: 'remove', key });
-      this.logger.warn(`The mpv window gave no tile for ${key}; its mpv opens its own window`);
+      // The next sync or mpv launch asks again; the window answers at once for a tile it already has.
+      if (this.window === window && this.joined.get(key) === tile) tile.wid = null;
+      if (!tile.warned) {
+        tile.warned = true;
+        this.logger.warn(`The mpv window gave no tile for ${key}; its mpv opens its own window`);
+      }
     }
     return wid;
   }
@@ -213,7 +223,7 @@ export class ClusterWindowService implements OnModuleDestroy {
       const settings = await this.settings.read();
       if (!settings || this.window !== window) return;
       // A waiting channel needs its tile in the window too, before any mpv draws into it.
-      for (const [key, tile] of this.joined) tile.wid ??= this.ask(window, key);
+      for (const [key, tile] of this.joined) tile.wid ??= this.ask(window, key, tile);
       const joined = [...this.joined].map(([key, { label }]) => ({
         key,
         label,

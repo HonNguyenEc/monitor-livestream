@@ -83,22 +83,20 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 Filename: "{app}\{#ExeName}"; Flags: nowait
 
-[UninstallRun]
-Filename: "{sys}\taskkill.exe"; Parameters: "/T /F /FI ""USERNAME eq {username}"" /IM {#ExeName}"; Flags: runhidden; RunOnceId: "StopService"
-
 [Code]
 procedure StopService;
 var
   ResultCode: Integer;
   AppDir: String;
 begin
-  // Without the user filter, an admin running Setup would also stop other users' instances.
-  Exec(ExpandConstant('{sys}\taskkill.exe'), ExpandConstant('/T /F /FI "USERNAME eq {username}" /IM {#ExeName}'), '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  // Without the user filter, an admin running Setup would also stop other users' instances. No /T: together
+  // with the user filter it took about two minutes while a player ran, and the players end with the service.
+  Exec(ExpandConstant('{sys}\taskkill.exe'), ExpandConstant('/F /FI "USERNAME eq {username}" /IM {#ExeName}'), '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   // An mpv or ffmpeg orphaned by a crash keeps its file locked; players started from elsewhere are left alone,
   // and the name filter keeps a /DIR= pointed at a shared folder from stopping other programs.
   AppDir := ExpandConstant('{app}');
   StringChangeEx(AppDir, '''', '''''', True);
-  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -NonInteractive -Command "Get-Process -Name mpv, ffmpeg, live-qc-service -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith(''' + AppDir + '\'', [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -NonInteractive -Command "Get-Process -Name mpv, ffmpeg, {#StringChange(ExeName, ".exe", "")} -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith(''' + AppDir + '\'', [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
 function ServiceRunning: Boolean;
@@ -149,17 +147,19 @@ begin
     Result := CustomMessage('ServiceStillRunning');
 end;
 
-// The [UninstallRun] taskkill alone races file deletion; stop and wait before any file is removed.
-function InitializeUninstall: Boolean;
-begin
-  StopService;
-  Result := WaitForServiceExit;
-  if not Result then
-    SuppressibleMsgBox(CustomMessage('ServiceStillRunning'), mbError, MB_OK, IDOK);
-end;
-
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  // usUninstall comes after the operator confirmed and before any file is removed;
+  // InitializeUninstall would stop the service even when the operator then answers No.
+  if CurUninstallStep = usUninstall then
+  begin
+    StopService;
+    if not WaitForServiceExit then
+    begin
+      SuppressibleMsgBox(CustomMessage('ServiceStillRunning'), mbError, MB_OK, IDOK);
+      Abort;
+    end;
+  end;
   if (CurUninstallStep = usPostUninstall) and
      (SuppressibleMsgBox(CustomMessage('DeleteDataPrompt'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES) then
   begin

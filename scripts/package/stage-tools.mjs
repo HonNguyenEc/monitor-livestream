@@ -2,18 +2,18 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { copyFile, cp } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
-import { DOWNLOAD_DIR, EXE_DIR, LICENSES_FOLDER, ROOT } from './package.constants.mjs';
-
-const require = createRequire(import.meta.url);
-const { TOOLS_FOLDER } = require(join(ROOT, 'dist', 'common', 'process', 'process.constants.js'));
-const { BUNDLED_MPV_FOLDER } = require(
-  join(ROOT, 'dist', 'modules', 'players', 'constants', 'players.constants.js'),
-);
+import {
+  BUNDLED_MPV_FOLDER,
+  DOWNLOAD_DIR,
+  EXE_DIR,
+  LICENSES_FOLDER,
+  ROOT,
+  TOOLS_FOLDER,
+} from './package.constants.mjs';
 
 const NOTICES_FILE = 'THIRD-PARTY-NOTICES.txt';
 const FFMPEG_ROOT = 'ffmpeg-n8.1.3-35-gf1acb0a266-win64-lgpl-8.1';
@@ -86,8 +86,11 @@ if (!existsSync(EXE_DIR)) {
   throw new Error(`${EXE_DIR} is missing; run build-exe.mjs first`);
 }
 mkdirSync(DOWNLOAD_DIR, { recursive: true });
-const archives = {};
-for (const [name, pin] of Object.entries(DOWNLOADS)) archives[name] = await fetchPinned(pin);
+const archives = Object.fromEntries(
+  await Promise.all(
+    Object.entries(DOWNLOADS).map(async ([name, pin]) => [name, await fetchPinned(pin)]),
+  ),
+);
 
 const mpvDir = join(EXE_DIR, BUNDLED_MPV_FOLDER);
 const toolsDir = join(EXE_DIR, TOOLS_FOLDER);

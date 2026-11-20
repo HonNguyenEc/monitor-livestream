@@ -93,13 +93,17 @@ export class ChildProcessRegistry implements OnModuleDestroy {
   }
 
   private async sweep(): Promise<void> {
-    const recorded = await this.readRecorded();
-    if (recorded === null) return;
-    const old = recorded.filter(({ pid }) => !this.children.has(pid));
+    // Read and carried under the lock, so a launch during the slow query keeps the old records in the file.
+    const old = await this.fileLock.run(async () => {
+      const recorded = await this.readRecorded();
+      if (recorded === null) return null;
+      this.carried = recorded.filter(({ pid }) => !this.children.has(pid));
+      return this.carried;
+    });
+    if (old === null) return;
     const running = await inspectProcesses(old.map(({ pid }) => pid));
     if (running === null) {
       this.logger.warn('Cannot list the processes; the children of an earlier run are left alone');
-      this.carried = old;
       return;
     }
     const ours = old.filter((record) => isSameProcess(record, running));

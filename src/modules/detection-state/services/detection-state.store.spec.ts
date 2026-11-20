@@ -12,7 +12,7 @@ describe('DetectionStateStore', () => {
 
   it('reports the idle state for a key without a job', () => {
     expect(store.get('a')).toEqual(IDLE_DETECTION);
-    expect(store.has('a')).toBe(false);
+    expect(store.keys()).not.toContain('a');
   });
 
   it('merges changes into the snapshot and keeps the other keys apart', () => {

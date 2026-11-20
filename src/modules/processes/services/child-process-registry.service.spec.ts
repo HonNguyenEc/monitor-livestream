@@ -382,6 +382,24 @@ describe('ChildProcessRegistry', () => {
       );
     });
 
+    it('keeps those records when a launch rewrites the file while the query is still pending', async () => {
+      const records = [{ pid: 10, image: 'mpv.exe', launchedAtMs: LAUNCHED }];
+      await writeRecorded(records);
+      let answer: (value: null) => void = () => undefined;
+      inspectMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      spawnMock.mockReturnValue(fakeChild(77));
+      const sweeping = registry.sweepOrphans();
+      while (inspectMock.mock.calls.length === 0) await new Promise(setImmediate);
+
+      registry.launch('mpv.exe', []);
+      const launched = { pid: 77, image: 'mpv.exe', launchedAtMs: expect.any(Number) };
+      await afterSaved(async () => expect(await recorded()).toEqual([...records, launched]));
+      answer(null);
+      await sweeping;
+
+      expect(await recorded()).toEqual([...records, launched]);
+    });
+
     it('moves an unreadable file aside instead of overwriting it, and kills nothing', async () => {
       await mkdir(dirname(pidsPath), { recursive: true });
       await writeFile(pidsPath, '{', 'utf8');

@@ -361,6 +361,27 @@ describe('BackendPlayUrlResolver', () => {
       expect(api.playUrl).toHaveBeenCalledTimes(2);
     });
 
+    it('does not cache a lookup that timed out only because the resolve budget ran low', async () => {
+      store.setBoard(new Map([[BRAND, [schedule('a', -5)]]]));
+      api.playUrl
+        .mockImplementationOnce(() => {
+          advance(23 * SECOND);
+          return Promise.resolve(offline());
+        })
+        .mockImplementationOnce(() => {
+          advance(2 * SECOND);
+          return Promise.reject(failure(0));
+        })
+        .mockResolvedValue(answer());
+
+      const first = await resolver.resolve(REQUEST);
+      const next = await resolver.resolve(REQUEST);
+
+      expect(first).toMatchObject({ ok: false, code: ResolveFailureCode.NOT_LIVE });
+      expect(next).toMatchObject({ ok: true });
+      expect(api.playUrl).toHaveBeenCalledTimes(3);
+    });
+
     it('answers backend_not_connected when the login is gone, without caching it', async () => {
       api.playUrl.mockRejectedValueOnce(new BackendAuthError('x'));
       store.setBoard(new Map([[BRAND, [schedule('a', -5)]]]));

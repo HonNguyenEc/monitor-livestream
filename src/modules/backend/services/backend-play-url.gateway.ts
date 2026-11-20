@@ -3,9 +3,11 @@ import { Injectable } from '@nestjs/common';
 import { maskId } from '../../../common/utils/mask';
 import { BackendApiClient } from '../clients/backend-api.client';
 import { SESSION_SOURCE_CURRENT, SESSION_SOURCE_SCHEDULE } from '../constants/backend.constants';
+import { BackendAuthError } from '../errors/backend-auth.error';
 import { BackendLoginState } from '../models/backend-login-state.model';
 import { BackendSchedule } from '../models/backend-schedule.model';
 import { PlayUrlAnswer } from '../models/play-url-answer.model';
+import { backendErrorText } from '../utils/backend-error-text';
 import { BackendSyncStore } from './backend-sync-store.service';
 
 export interface PlayUrlLookup {
@@ -48,7 +50,16 @@ export class BackendPlayUrlGateway {
   ): Promise<PlayUrlLookup> {
     const epoch = this.login.epoch;
     const source = schedule ? SESSION_SOURCE_SCHEDULE : SESSION_SOURCE_CURRENT;
-    const answer = await this.api.playUrl(brandId, sessionId, timeoutMs, signal);
+    let answer: PlayUrlAnswer;
+    try {
+      answer = await this.api.playUrl(brandId, sessionId, timeoutMs, signal);
+    } catch (error) {
+      // The sync skips a disconnected login, so it never reports a login that a lookup ended.
+      if (error instanceof BackendAuthError && error.endedEpoch !== undefined) {
+        this.store.setError(backendErrorText(error));
+      }
+      throw error;
+    }
     if (this.login.epoch === epoch) {
       this.store.setSession(brandId, {
         sessionId: maskId(answer.sessionId),

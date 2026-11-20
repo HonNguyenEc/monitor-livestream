@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 import {
+  APP_DATA_FOLDER,
+  BUNDLED_MPV_FOLDER,
+  DATA_FOLDER,
   EXE_DIR,
   EXE_NAME,
   INSTALLER_BASENAME,
@@ -12,18 +14,10 @@ import {
   LICENSES_FOLDER,
   MANIFEST_FILE,
   ROOT,
+  SWAGGER_UI_FOLDER,
+  TOOLS_FOLDER,
   VERSION,
 } from './package.constants.mjs';
-
-const require = createRequire(import.meta.url);
-const { SWAGGER_UI_FOLDER } = require(join(ROOT, 'dist', 'openapi', 'openapi.constants.js'));
-const { APP_DATA_FOLDER, DATA_FOLDER } = require(
-  join(ROOT, 'dist', 'common', 'constants', 'app.constants.js'),
-);
-const { TOOLS_FOLDER } = require(join(ROOT, 'dist', 'common', 'process', 'process.constants.js'));
-const { BUNDLED_MPV_FOLDER } = require(
-  join(ROOT, 'dist', 'modules', 'players', 'constants', 'players.constants.js'),
-);
 
 const ISS_PATH = join(ROOT, 'scripts', 'package', 'installer.iss');
 const INNO_FOLDER = 'Inno Setup 6';

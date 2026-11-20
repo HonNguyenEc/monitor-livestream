@@ -12,10 +12,6 @@ export class DetectionStateStore {
     return this.snapshots.get(key) ?? IDLE_DETECTION;
   }
 
-  has(key: string): boolean {
-    return this.snapshots.has(key);
-  }
-
   keys(): string[] {
     return [...this.snapshots.keys()];
   }

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
-import { execFileHidden } from '../../../common/process/hidden-process';
+import { runHidden } from '../../../common/process/hidden-process';
+import { PROCESS_SUCCESS_EXIT_CODE } from '../../../common/process/process.constants';
 import {
   DISPLAY_NAME_VALUE,
   INSTALL_LOCATION_VALUE,
@@ -63,19 +64,11 @@ export class UninstallRegistry {
   }
 
   private async query(hive: string): Promise<UninstallEntry[]> {
-    try {
-      const { stdout } = await execFileHidden(
-        REG_EXE,
-        ['query', `${hive}\\${UNINSTALL_KEY}`, '/s'],
-        {
-          timeout: REG_QUERY_TIMEOUT_MS,
-          maxBuffer: REG_QUERY_MAX_BUFFER_BYTES,
-        },
-      );
-      return parseUninstallEntries(stdout);
-    } catch {
-      // A missing key, or a machine without reg.exe, just means no registered installs.
-      return [];
-    }
+    const run = await runHidden(REG_EXE, ['query', `${hive}\\${UNINSTALL_KEY}`, '/s'], {
+      timeoutMs: REG_QUERY_TIMEOUT_MS,
+      maxOutputBytes: REG_QUERY_MAX_BUFFER_BYTES,
+    });
+    // A missing key, or a machine without reg.exe, just means no registered installs.
+    return run.exitCode === PROCESS_SUCCESS_EXIT_CODE ? parseUninstallEntries(run.stdout) : [];
   }
 }

@@ -35,3 +35,21 @@ export function gridDimensions(
   for (let cols = 2; cols <= tiles; cols++) if (videoWidth(cols) > videoWidth(best)) best = cols;
   return { rows: Math.ceil(tiles / best), columns: best };
 }
+
+/**
+ * `MpvLayout.view` of mpv_layout.py, shared by the wall and the mpv window: live tiles first (input
+ * order within each group), only live ones with `live_only`, tiles past rows x columns not visible.
+ */
+export function arrangeTiles<T extends { live: boolean }>(
+  tiles: readonly T[],
+  settings: Pick<LayoutSettings, 'rows' | 'columns' | 'gap' | 'aspect' | 'live_only'>,
+  size: { width: number; height: number },
+): GridSize & { tiles: (T & { visible: boolean })[] } {
+  const ordered = [...tiles.filter((t) => t.live), ...tiles.filter((t) => !t.live)];
+  const listed = settings.live_only ? ordered.filter((t) => t.live) : ordered;
+  const grid = gridDimensions(listed.length, settings, size.width, size.height);
+  return {
+    ...grid,
+    tiles: listed.map((t, index) => ({ ...t, visible: index < grid.rows * grid.columns })),
+  };
+}

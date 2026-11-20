@@ -1,5 +1,4 @@
-import { ChildProcess, execFile, ExecFileOptions, spawn, StdioOptions } from 'node:child_process';
-import { promisify } from 'node:util';
+import { ChildProcess, spawn, StdioOptions } from 'node:child_process';
 import { Logger } from '@nestjs/common';
 
 import { fsErrorSummary } from '../fs/fs-error';
@@ -15,13 +14,7 @@ import {
   taskkillArgs,
 } from './process.constants';
 
-const execFileAsync = promisify(execFile);
 const logger = new Logger(HIDDEN_PROCESS_LOG_CONTEXT);
-
-export interface ExecResult {
-  stdout: string;
-  stderr: string;
-}
 
 export interface RunOptions {
   timeoutMs: number;
@@ -53,14 +46,6 @@ export function spawnHidden(
   // Without a listener a bad path becomes an uncaught exception that takes the service down.
   child.on('error', (error) => logger.warn(`Cannot run ${file}: ${fsErrorSummary(error)}`));
   return child;
-}
-
-export async function execFileHidden(
-  file: string,
-  args: string[],
-  options: Omit<ExecFileOptions, 'windowsHide' | 'encoding'> = {},
-): Promise<ExecResult> {
-  return execFileAsync(file, args, { ...options, encoding: 'utf8', windowsHide: true });
 }
 
 /** Kills the process (and on Windows its whole tree, `taskkill /T`) and says whether that is confirmed: gone, or already gone. Never throws. */

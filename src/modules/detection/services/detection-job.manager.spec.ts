@@ -127,7 +127,7 @@ describe('DetectionJobManager', () => {
 
     expect(aborted.aborted).toBe(true);
     expect(manager.isActive(local.key)).toBe(false);
-    expect(store.has(local.key)).toBe(false);
+    expect(store.keys()).not.toContain(local.key);
   });
 
   it('forgets the state of a job that ended in error when it is stopped', async () => {
@@ -139,7 +139,7 @@ describe('DetectionJobManager', () => {
 
     await manager.stop(local.key);
 
-    expect(store.has(local.key)).toBe(false);
+    expect(store.keys()).not.toContain(local.key);
   });
 
   it('starting again after an error starts a fresh job', async () => {
@@ -255,7 +255,7 @@ describe('DetectionJobManager', () => {
       await jest.advanceTimersByTimeAsync(0);
 
       expect(manager.isActive(local.key)).toBe(false);
-      expect(store.has(local.key)).toBe(false);
+      expect(store.keys()).not.toContain(local.key);
       expect(detect).toHaveBeenCalledTimes(1);
     });
 
@@ -320,7 +320,7 @@ describe('DetectionJobManager', () => {
       await jest.advanceTimersByTimeAsync(0);
 
       expect(manager.isActive(local.key)).toBe(false);
-      expect(store.has(local.key)).toBe(false);
+      expect(store.keys()).not.toContain(local.key);
     });
   });
 
@@ -336,7 +336,7 @@ describe('DetectionJobManager', () => {
     await jest.advanceTimersByTimeAsync(1);
     await stopping;
 
-    expect(store.has(local.key)).toBe(false);
+    expect(store.keys()).not.toContain(local.key);
     expect(manager.isActive(local.key)).toBe(false);
   });
 
@@ -346,7 +346,7 @@ describe('DetectionJobManager', () => {
     await manager.start(local);
 
     expect(manager.isActive(local.key)).toBe(false);
-    expect(store.has(local.key)).toBe(false);
+    expect(store.keys()).not.toContain(local.key);
   });
 
   it('keeps the last resolved stream URL of a running job', async () => {
@@ -371,7 +371,7 @@ describe('DetectionJobManager', () => {
       await jest.advanceTimersByTimeAsync(GONE_SWEEP_MS);
 
       expect(manager.isActive(local.key)).toBe(false);
-      expect(store.has(local.key)).toBe(false);
+      expect(store.keys()).not.toContain(local.key);
       expect(manager.isActive(other.key)).toBe(true);
     });
 
@@ -384,7 +384,7 @@ describe('DetectionJobManager', () => {
       await jest.advanceTimersByTimeAsync(GONE_SWEEP_MS);
 
       expect(manager.isActive(backend.key)).toBe(false);
-      expect(store.has(backend.key)).toBe(false);
+      expect(store.keys()).not.toContain(backend.key);
       expect(manager.isActive(local.key)).toBe(true);
     });
 

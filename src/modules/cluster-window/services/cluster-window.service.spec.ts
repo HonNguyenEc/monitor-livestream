@@ -135,10 +135,7 @@ describe('ClusterWindowService', () => {
   });
 
   it('starts one window for every tile and hands out each tile handle', async () => {
-    const [a, b] = await Promise.all([
-      shown('a', 'Shop A'),
-      shown('b', 'Shop B'),
-    ]);
+    const [a, b] = await Promise.all([shown('a', 'Shop A'), shown('b', 'Shop B')]);
 
     expect(windows).toHaveLength(1);
     expect(a).toEqual(expect.any(Number));
@@ -203,6 +200,72 @@ describe('ClusterWindowService', () => {
 
       expect(await asked).toEqual(expect.any(Number));
       expect(await second).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('asks again for a tile whose handle timed out once', async () => {
+    jest.useFakeTimers();
+    try {
+      void shown('a', 'Shop A');
+      await jest.advanceTimersByTimeAsync(0);
+      windows[0].answersTiles = false;
+      const first = shown('b', 'Shop B');
+      await jest.advanceTimersByTimeAsync(5_000);
+      expect(await first).toBeNull();
+      windows[0].answersTiles = true;
+
+      const retry = service.videoWid('b');
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(await retry).toEqual(expect.any(Number));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps the answer of a newer ask when an older ask for the same key times out', async () => {
+    jest.useFakeTimers();
+    try {
+      void shown('a', 'Shop A');
+      await jest.advanceTimersByTimeAsync(0);
+      windows[0].answersTiles = false;
+      const old = shown('b', 'Shop B');
+      await jest.advanceTimersByTimeAsync(1_000);
+      service.leave('b');
+      const rejoined = shown('b', 'Shop B');
+      await jest.advanceTimersByTimeAsync(4_000);
+      expect(await old).toBeNull();
+      expect(windows[0].sent.filter((m) => m.type === 'remove')).toEqual([
+        { type: 'remove', key: 'b' },
+      ]);
+
+      windows[0].emit({ type: 'wid', key: 'b', wid: 4242 });
+      await jest.advanceTimersByTimeAsync(1_000);
+
+      expect(await rejoined).toBe(4242);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('removes the tile whose handle came too late for a channel that already left', async () => {
+    jest.useFakeTimers();
+    try {
+      void shown('a', 'Shop A');
+      await jest.advanceTimersByTimeAsync(0);
+      windows[0].answersTiles = false;
+      service.join('b', 'Shop B');
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(windows[0].sent).toContainEqual({ type: 'tile', key: 'b' });
+      service.leave('b');
+      const removes = (): ToWindow[] => windows[0].sent.filter((m) => m.type === 'remove');
+      const beforeTimeout = removes().length;
+
+      await jest.advanceTimersByTimeAsync(5_000);
+
+      expect(removes().slice(beforeTimeout)).toEqual([{ type: 'remove', key: 'b' }]);
     } finally {
       jest.useRealTimers();
     }

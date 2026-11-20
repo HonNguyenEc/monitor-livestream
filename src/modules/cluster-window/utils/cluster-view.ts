@@ -1,5 +1,5 @@
 import { Detector } from '../../../common/enums/detector.enum';
-import { gridDimensions, LayoutSettings } from '../../settings';
+import { arrangeTiles, LayoutSettings } from '../../settings';
 import { LIVE_CAPTION_PREFIX, WAITING_CAPTION_PREFIX } from '../constants/cluster-window.constants';
 import { ClusterView } from '../models/cluster-window-messages';
 
@@ -28,14 +28,12 @@ export function clusterView(
   settings: LayoutSettings,
   size: { width: number; height: number },
 ): ClusterView {
-  const ordered = [...joined.filter((t) => t.live), ...joined.filter((t) => !t.live)];
-  const listed = settings.live_only ? ordered.filter((t) => t.live) : ordered;
-  const { rows, columns } = gridDimensions(listed.length, settings, size.width, size.height);
-  const tiles = listed.map((t, index) => ({
+  const { rows, columns, tiles: arranged } = arrangeTiles(joined, settings, size);
+  const tiles = arranged.map((t) => ({
     key: t.key,
     caption: `${t.live ? LIVE_CAPTION_PREFIX : WAITING_CAPTION_PREFIX}${t.label}`,
     live: t.live,
-    visible: index < rows * columns,
+    visible: t.visible,
   }));
   const { x, y, width, height, gap, ontop } = settings;
   return {

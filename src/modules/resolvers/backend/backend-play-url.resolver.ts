@@ -5,10 +5,12 @@ import { MS_PER_SECOND } from '../../../common/constants/time.constants';
 import { maskId } from '../../../common/utils/mask';
 import { safeErrorMessage } from '../../../common/utils/safe-error-message';
 import {
+  BACKEND_TIMEOUT_MS,
   BackendAuthError,
   BackendPlayUrlGateway,
   BackendRequestError,
   BackendSchedule,
+  NO_HTTP_STATUS,
   PlayUrlLookup,
   backendErrorText,
 } from '../../backend';
@@ -132,8 +134,10 @@ export class BackendPlayUrlResolver implements PlatformResolver {
     const failures = cached?.failures ?? 0;
     const epoch = this.backend.epoch;
     const fetched = await this.fetch(brandId, schedule, sessionId, deadline, failures);
-    // A cancel is not an answer of the backend: neither cached nor counted as a failure.
-    if (!hasCode(fetched.result, ResolveFailureCode.CANCELLED) && this.backend.epoch === epoch) {
+    // A cancel or a spent budget is not an answer of the backend: neither cached nor counted as a failure.
+    const answered =
+      !hasCode(fetched.result, ResolveFailureCode.CANCELLED) && fetched.result !== BUDGET_SPENT;
+    if (answered && this.backend.epoch === epoch) {
       this.remember(key, fetched, failures);
     }
     return fetched.result;
@@ -160,17 +164,13 @@ export class BackendPlayUrlResolver implements PlatformResolver {
     failures: number,
   ): Promise<Fetched> {
     const offTtl = notLiveTtlMs(schedule !== null);
+    const budgetMs = deadline.remainingMs();
     let lookup: PlayUrlLookup;
     try {
-      lookup = await this.backend.lookup(
-        brandId,
-        sessionId,
-        schedule,
-        deadline.remainingMs(),
-        deadline.signal,
-      );
+      lookup = await this.backend.lookup(brandId, sessionId, schedule, budgetMs, deadline.signal);
     } catch (error) {
       if (deadline.signal?.aborted) return { result: cancelled(), ttlMs: 0 };
+      if (cutByBudget(error, deadline, budgetMs)) return { result: BUDGET_SPENT, ttlMs: 0 };
       return this.failure(error, offTtl, failures);
     }
     const { answer, source: where } = lookup;
@@ -222,6 +222,17 @@ function stopsSessionSearch(code: ResolveFailureCode): boolean {
 
 // A timeout of the resolve itself, not an answer of the backend: never cached.
 const BUDGET_SPENT = failed(ResolveFailureCode.BACKEND_ERROR, MSG_BUDGET_SPENT);
+
+/** No answer within what was left of the resolve, which was shorter than the backend's own timeout. */
+function cutByBudget(error: unknown, deadline: ResolveDeadline, budgetMs: number): boolean {
+  return (
+    error instanceof BackendRequestError &&
+    !(error instanceof BackendAuthError) &&
+    error.status === NO_HTTP_STATUS &&
+    budgetMs < BACKEND_TIMEOUT_MS &&
+    deadline.expired()
+  );
+}
 
 function hasCode(result: ResolveResult, code: ResolveFailureCode): boolean {
   return !result.ok && result.code === code;

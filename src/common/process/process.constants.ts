@@ -13,7 +13,7 @@ export const PROCESS_QUERY_LOG_CONTEXT = 'ProcessQuery';
 export const PROCESS_QUERY_ERROR_EXCERPT = 300;
 // Full paths: a bare name is looked up in the working and app folders first, and the orphan sweep matches
 // the `.exe` image name the process query reports.
-const SYSTEM32 = win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
+export const SYSTEM32 = win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
 export const TASKKILL_EXE = win32.join(SYSTEM32, 'taskkill.exe');
 /** taskkill says 128 for a process that no longer exists, which is as good as killed. */
 export const TASKKILL_NOT_FOUND_EXIT = 128;

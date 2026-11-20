@@ -431,7 +431,7 @@ describe('DetectionJob', () => {
       await advance(5 * SECOND);
       await job.finished;
 
-      expect(store.has(shopee.key)).toBe(false);
+      expect(store.keys()).not.toContain(shopee.key);
     });
   });
 
@@ -443,7 +443,7 @@ describe('DetectionJob', () => {
       job.start();
       await job.finished;
 
-      expect(store.has(tiktok.key)).toBe(false);
+      expect(store.keys()).not.toContain(tiktok.key);
       expect(resolve).not.toHaveBeenCalled();
     });
 
@@ -459,7 +459,7 @@ describe('DetectionJob', () => {
       await job.finished;
 
       expect(job.loginEnded()).toBe(true);
-      expect(store.has(backend.key)).toBe(false);
+      expect(store.keys()).not.toContain(backend.key);
       expect(resolve).toHaveBeenCalledTimes(1);
     });
 

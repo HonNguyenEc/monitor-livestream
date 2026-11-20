@@ -383,11 +383,22 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
     });
 
     it('PUT /settings/layout changes only the sent fields', async () => {
+      const original = (await call('GET', '/settings/layout')).json().settings;
+      // Non-default values first, so a PUT that resets the unsent fields cannot pass.
+      await call('PUT', '/settings/layout', { detector: 'ffmpeg', live_only: true, rows: 3 });
       const before = (await call('GET', '/settings/layout')).json().settings;
-      const response = await call('PUT', '/settings/layout', { detector: 'ffmpeg' });
+
+      const response = await call('PUT', '/settings/layout', { gap: 9 });
 
       expect(response.statusCode).toBe(200);
-      expect(response.json().settings).toEqual({ ...before, detector: 'ffmpeg' });
+      expect(before).toMatchObject({ detector: 'ffmpeg', live_only: true, rows: 3 });
+      expect(response.json().settings).toEqual({ ...before, gap: 9 });
+      // The data folder is shared with the later tests.
+      await call('PUT', '/settings/layout', {
+        live_only: original.live_only,
+        rows: original.rows,
+        gap: original.gap,
+      });
     });
 
     it.each([

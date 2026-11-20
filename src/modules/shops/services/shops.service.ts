@@ -93,7 +93,6 @@ export class ShopsService {
     return this.writeLock.run(async () => {
       const document = await this.shopRepository.load();
       const current = editableShop(this.shopsOf(document), key);
-      this.validator.rejectForeignFields(current.platform, body);
       const input = inputFromUpdate(current.platform, current.record, body);
       const shop = withUnknownFields(this.validator.clean(current.platform, input), current.record);
       if (verified) {

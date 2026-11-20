@@ -6,7 +6,14 @@ import { dirname, join } from 'node:path';
 import { build } from 'esbuild';
 import { inject } from 'postject';
 
-import { EXE_DIR, EXE_NAME, ROOT, SEA_WORK_DIR, VERSION } from './package.constants.mjs';
+import {
+  EXE_DIR,
+  EXE_NAME,
+  ROOT,
+  SEA_WORK_DIR,
+  SWAGGER_UI_FOLDER,
+  VERSION,
+} from './package.constants.mjs';
 
 // The executable embeds the node.exe running this script, so it must match the bundle target.
 const NODE_MAJOR = 24;
@@ -17,9 +24,6 @@ if (runningMajor !== NODE_MAJOR) {
       `Run npm run package with Node ${NODE_MAJOR}.`,
   );
 }
-
-const require = createRequire(import.meta.url);
-const { SWAGGER_UI_FOLDER } = require(join(ROOT, 'dist', 'openapi', 'openapi.constants.js'));
 
 // Fixed by Node for every single executable application.
 const SEA_RESOURCE = 'NODE_SEA_BLOB';
@@ -120,7 +124,7 @@ writeFileSync(exePath, stripSignature(image, exePath));
 await inject(exePath, SEA_RESOURCE, readFileSync(blobPath), { sentinelFuse: SEA_FUSE });
 
 // swagger-ui-dist is @nestjs/swagger's dependency, not ours; resolve it the way that package does.
-const requireFromSwagger = createRequire(require.resolve('@nestjs/swagger'));
+const requireFromSwagger = createRequire(createRequire(import.meta.url).resolve('@nestjs/swagger'));
 cpSync(
   dirname(requireFromSwagger.resolve('swagger-ui-dist/package.json')),
   join(EXE_DIR, SWAGGER_UI_FOLDER),

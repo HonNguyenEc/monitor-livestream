@@ -28,36 +28,27 @@ describe('layoutTiles', () => {
     job('a', LiveStatus.NOT_CHECKED, JobState.ERROR);
     job('b', LiveStatus.CHECKING, JobState.STOPPING);
 
-    expect(layoutTiles(channels, store, false)).toEqual([]);
+    expect(layoutTiles(channels, store)).toEqual([]);
   });
 
-  it('lists live tiles first, then the others in the order their jobs started', () => {
+  it('lists the tiles in the order their jobs started', () => {
     job('c', LiveStatus.OFFLINE, JobState.RETRYING);
     job('a', LiveStatus.LIVE);
     job('d', LiveStatus.CHECKING, JobState.CHECKING_IMAGE);
     job('b', LiveStatus.LIVE);
 
-    expect(layoutTiles(channels, store, false).map((tile) => [tile.key, tile.live])).toEqual([
-      ['a', true],
-      ['b', true],
+    expect(layoutTiles(channels, store).map((tile) => [tile.key, tile.live])).toEqual([
       ['c', false],
+      ['a', true],
       ['d', false],
+      ['b', true],
     ]);
-  });
-
-  it('keeps only live tiles with live_only', () => {
-    job('a', LiveStatus.OFFLINE, JobState.RETRYING);
-    job('b', LiveStatus.LIVE);
-
-    expect(layoutTiles(channels, store, true).map((tile) => tile.key)).toEqual(['b']);
   });
 
   it('skips a job whose channel no longer exists, and labels the rest', () => {
     job('gone', LiveStatus.LIVE);
     job('a', LiveStatus.LIVE);
 
-    expect(layoutTiles(channels, store, false)).toEqual([
-      { key: 'a', label: 'label a', live: true, visible: true },
-    ]);
+    expect(layoutTiles(channels, store)).toEqual([{ key: 'a', label: 'label a', live: true }]);
   });
 });
