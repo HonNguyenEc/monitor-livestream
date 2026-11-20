@@ -42,7 +42,7 @@ Repo này còn chứa công cụ Python cũ (`livestream_qc/`, `web/`, `server.p
 Các đường giao tiếp:
 
 1. **Trình duyệt (trang admin) → service local** qua `http://127.0.0.1:8765/api/v1`, kèm `Authorization: Bearer <token>` là mã truy cập riêng của service mà admin nhận qua trang ghép nối `/pair` (xem mục 6). Không gửi bearer token của admin; service dùng một axios instance riêng, interceptor của nó gửi mã truy cập của service.
-2. **Service → livestream-backend** bằng **tài khoản admin riêng** mà operator đăng nhập trên trang "Kết nối backend". Service gọi `/api/v1/auth/login`, `/auth/refresh`, `/brands`, `/live-monitor/board`, `/brands/{brand_id}/livestream/play_url`.
+2. **Service → livestream-backend** bằng **phiên đăng nhập của tài khoản đang đăng nhập livestream-admin**: admin đẩy cặp token sang service qua `PUT /backend/session` (mục 4.3). Service không có tài khoản hay mật khẩu riêng. Service gọi `/api/v1/auth/me/access`, `/auth/refresh`, `/brands`, `/live-monitor/board`, `/brands/{brand_id}/livestream/play_url`.
 3. **Service → TikTok / Shopee** trực tiếp từ máy operator: TikTok room API, Shopee Seller Center (`banhang.shopee.vn`), `live.shopee.vn`.
 4. **Service → tiến trình con**: mpv (detector mặc định, chạy ẩn), FFmpeg (detector thay thế), yt-dlp (fallback của TikTok). Mọi tiến trình con đều chạy ẩn, không mở cửa sổ console.
 5. **Trang admin → livestream-backend** (với token admin bình thường) để lấy link tải installer: `GET /api/v1/live-qc/installer`.
@@ -67,7 +67,7 @@ flowchart LR
   Browser -->|"/api/v1/* (token của service)"| Service
   Browser -->|"GET /api/v1/live-qc/installer (token admin)"| Backend
   Backend -->|presigned URL| MinIO
-  Service -->|"login, brands, board, play_url"| Backend
+  Service -->|"me/access, refresh, brands, board, play_url"| Backend
   Service --> TikTok
   Service --> Shopee
   Service --> Tools
@@ -95,7 +95,7 @@ Code nằm trong [../src/](../src/). Quy ước chung:
 | [`health`](../src/modules/health/) | `GET /health` trả `{product: "live-qc", status, version}`. Admin dùng nó để biết service có chạy không, có đúng chương trình không, và có cần cập nhật không. |
 | [`shops`](../src/modules/shops/) | Kênh local trong `shops.json` và cookie Seller Center trong `shopee_cookies.json`: đọc, thêm, sửa, xoá; quy tắc key/label giống bản Python; kiểm tra field theo nền tảng (`ShopFieldsValidator`). Gộp thêm kênh backend vào danh sách. `ChannelDirectory` là read model mà các module khác dùng để đọc kênh và dựng resolve request. |
 | [`shopee`](../src/modules/shopee/) | Leaf. `SellerCenterClient` (kiểm tra login bằng cookie, `sessionInfo`, tra phiên đang live), allow-list link Shopee (`shopee.vn`, `shp.ee`), quy tắc cookie, quy tắc "Seller Center đang lỗi" khác với "cookie bị từ chối". |
-| [`backend`](../src/modules/backend/) | Đăng nhập livestream-backend bằng tài khoản admin, refresh token, lưu `backend_session.json`, vòng đồng bộ brands và board, trạng thái đã che (`BackendStatus`). `BackendLoginState` giữ "epoch" của lần đăng nhập. `BackendPlayUrlGateway` là cổng gọi `play_url`. |
+| [`backend`](../src/modules/backend/) | Nhận phiên livestream-backend mà admin đẩy sang (kiểm tra bằng `/auth/me/access`), refresh token, lưu `backend_session.json`, vòng đồng bộ brands và board, trạng thái đã che (`BackendStatus`). `BackendLoginState` giữ "epoch" của phiên (đổi khi có phiên đầu tiên, đổi tài khoản, xoá phiên hoặc refresh bị từ chối; token mới của cùng tài khoản không đổi epoch). `BackendPlayUrlGateway` là cổng gọi `play_url`. |
 | [`resolvers`](../src/modules/resolvers/) | Kênh → URL stream. `ResolverService` chọn resolver theo kênh: `TikTokResolver` (room API, fallback yt-dlp), `ShopeeSellerCenterResolver`, `BackendPlayUrlResolver` (có cache). `ResolveDeadline` cho mỗi lần resolve một ngân sách thời gian chung; resolve có thể huỷ bằng signal. |
 | [`players`](../src/modules/players/) | Tìm mpv (`PlayerLocator`, cùng thứ tự tìm với bản Python, bản bundled đứng đầu), đọc khoá Uninstall trong registry (`UninstallRegistry`), dựng tham số dòng lệnh mpv, client JSON IPC qua named pipe (`MpvIpcClient`). |
 | [`processes`](../src/modules/processes/) | Leaf. `ChildProcessRegistry` khởi chạy và theo dõi tiến trình con sống lâu, ghi danh sách vào `runtime/children.json`, kill khi tắt service, dọn tiến trình mồ côi sau khi bind cổng. `ToolLocator` tìm FFmpeg và yt-dlp. |
@@ -194,16 +194,16 @@ Kênh backend (`source: "backend"`) chỉ đọc: sửa hoặc xoá trả `409 B
 
 ### 4.3 Đồng bộ với livestream-backend
 
-1. Trên trang "Kết nối backend", operator nhập email và mật khẩu của một tài khoản **admin hoặc super_admin**. Admin gọi `POST /backend/login`.
-2. Service gọi `POST <AUTO_LIVES_BACKEND_URL>/api/v1/auth/login`. Tài khoản có vai trò khác bị từ chối với `400 BACKEND_LOGIN_FAILED`: với vai trò khác, backend chỉ trả brand của chính họ nên danh sách sẽ thiếu mà không ai biết. Mật khẩu không bao giờ được lưu. Cặp token lưu vào `backend_session.json` cùng địa chỉ backend; một phiên đăng nhập lưu cho backend khác sẽ bị bỏ qua.
-3. Mỗi lần đăng nhập mới tạo ra một **login epoch** mới. Job của kênh backend thuộc về epoch mà nó được khởi động; khi epoch đổi (logout, login mới, refresh bị từ chối), job đó tự dừng trong vòng 30 s.
+1. Service không có đăng nhập riêng. Admin đẩy phiên của tài khoản đang đăng nhập livestream-admin bằng `PUT /backend/session` với `{access_token, refresh_token, email?, name?}` (token không kèm tiền tố `Bearer `): sau khi đăng nhập, sau mỗi lần admin refresh token, và khi tải trang. Admin gọi `DELETE /backend/session` khi đăng xuất và trước khi đổi tài khoản. `email` và `name` chỉ để hiển thị, vì backend không có API trả email.
+2. Service kiểm tra access token bằng `GET <AUTO_LIVES_BACKEND_URL>/api/v1/auth/me/access`. Backend trả `401`/`403` thì service trả `400 BACKEND_SESSION_REJECTED`; backend không trả lời, trả lỗi khác, địa chỉ backend sai hoặc là `http://` tới máy khác thì `400 BACKEND_LOGIN_FAILED`. Hai trường hợp này đều giữ nguyên phiên đang có. Mọi vai trò (`super_admin`, `admin`, `shop`) đều được nhận: backend tự lọc `/brands`, `/live-monitor/board` và `play_url` theo shop của tài khoản, nên mỗi tài khoản chỉ thấy kênh của mình. Cặp token và gợi ý hiển thị lưu vào `backend_session.json` cùng địa chỉ backend; một phiên lưu cho backend khác sẽ bị bỏ qua.
+3. Cùng cặp token với phiên hiện tại thì không làm gì, không gọi backend. Cùng `user_id` thì chỉ thay token: không sync lại, không restart job. Khác `user_id` (hoặc chưa có phiên) là đổi tài khoản: tạo **login epoch** mới, bỏ kênh backend của tài khoản trước rồi sync ngay. Job của kênh backend thuộc về epoch mà nó được khởi động; khi epoch đổi (xoá phiên, đổi tài khoản, refresh bị từ chối), job đó tự dừng trong vòng 30 s.
 4. Vòng đồng bộ chạy mỗi 30 s và quyết định có cần đọc không:
    - `GET /api/v1/brands` mỗi 10 phút. Brand có `is_connect_shopee` thành kênh backend với key `shopee_api_<10 ký tự hex đầu của sha1(brand_id)>`, label là tên brand. Các kênh này chỉ nằm trong bộ nhớ, không bao giờ ghi vào `shops.json`;
    - `GET /api/v1/live-monitor/board?date=<hôm nay>` mỗi 2 phút, và ngay khi sang ngày mới. Kết quả là lịch live hôm nay của từng brand.
-5. Gặp `401` thì service gọi `/auth/refresh` rồi thử lại. Lần thử đầu, thời gian chờ refresh và lần thử lại dùng chung ngân sách 25 s.
+5. Gặp `401` thì service gọi `/auth/refresh` rồi thử lại. Lần thử đầu, thời gian chờ refresh và lần thử lại dùng chung ngân sách 25 s. Admin và service refresh cùng một refresh token độc lập với nhau (backend không thu hồi token khi refresh). Refresh bị từ chối (user đăng xuất trên web, đổi mật khẩu hoặc bị khoá) thì phiên kết thúc: `connected: false`, `error` báo phiên đăng nhập admin đã kết thúc và cần mở trang admin để kết nối lại. Kênh backend biến khỏi danh sách và job của chúng dừng, không thử lại liên tục; lần đẩy phiên kế tiếp đưa chúng trở lại.
 6. Đọc thất bại thì giữ danh sách tốt gần nhất, `error` mang lý do đã che, lần thử sau chờ 60 s, rồi gấp đôi dần tới tối đa 600 s (`Retry-After` của backend thay cho mốc 60 s nếu có, vẫn bị giới hạn ở 600 s).
-7. `POST /backend/sync` đọc cả hai ngay lập tức. `POST /backend/logout` chỉ xoá file phiên trên máy, không thu hồi token phía backend.
-8. Khi chưa đăng nhập, service không gọi backend lần nào và không liệt kê kênh backend nào.
+7. `POST /backend/sync` đọc cả hai ngay lập tức. `DELETE /backend/session` chỉ xoá phiên và file phiên trên máy, không thu hồi token phía backend; gọi lại khi đã không có phiên vẫn trả `200`.
+8. Khi chưa có phiên, service không gọi backend lần nào và không liệt kê kênh backend nào.
 
 ### 4.4 Resolve stream
 
@@ -384,7 +384,7 @@ sequenceDiagram
 | Thêm kênh | `/dashboard/live-qc/channels/new` | `POST /shops` |
 | Live wall | `/dashboard/live-qc/wall` | `GET /wall`, `POST /wall/:key/refresh` |
 | Cài đặt | `/dashboard/live-qc/settings` | `GET/PUT /settings/layout` |
-| Kết nối backend | `/dashboard/live-qc/connection` | `GET /backend/status`, `POST /backend/login\|logout\|sync` |
+| Kết nối backend | `/dashboard/live-qc/connection` | `GET /backend/status`, `POST /backend/sync`; `PUT`/`DELETE /backend/session` chạy từ luồng đăng nhập của admin |
 
 Mỗi trang poll đúng phần mình hiển thị, mặc định 5 s; banner health poll mỗi 10 s. Mọi user đã đăng nhập admin đều mở được các trang này (không chỉ super admin).
 
@@ -409,7 +409,7 @@ Thư mục dữ liệu do `resolveDataDir()` quyết định:
 ├── .env                    # QC_PORT, ALLOWED_ORIGINS, AUTO_LIVES_BACKEND_URL (tuỳ chọn)
 ├── shops.json              # kênh local (định dạng Python, thụt lề 4)
 ├── shopee_cookies.json     # BÍ MẬT: SPC_SC_SESSION theo user_id
-├── backend_session.json    # BÍ MẬT: địa chỉ backend, cặp token, tóm tắt user admin
+├── backend_session.json    # BÍ MẬT: địa chỉ backend, cặp token admin đẩy sang, user_id, role, gợi ý email/tên
 ├── access_token.json       # BÍ MẬT: mã truy cập của service ({"token": "..."}), admin ghép nối để nhận
 ├── mpv_layout.json         # settings layout/detector (định dạng Python)
 ├── tools/                  # (tuỳ chọn) yt-dlp.exe, ffmpeg.exe; được tìm trước bản đi kèm installer và trước PATH
@@ -424,18 +424,18 @@ Thư mục dữ liệu do `resolveDataDir()` quyết định:
 
 Những điểm cần nhớ:
 
-- **Bí mật:** `shopee_cookies.json`, `backend_session.json`, `access_token.json`, và `.env` nếu có. Không commit, không log, không đưa vào tài liệu hay vault. Mật khẩu backend không bao giờ được lưu.
+- **Bí mật:** `shopee_cookies.json`, `backend_session.json`, `access_token.json`, và `.env` nếu có. Không commit, không log, không đưa vào tài liệu hay vault. Service không bao giờ nhận mật khẩu backend.
 - **Không bao giờ ghi đè file không đọc được.** `shops.json`, `shopee_cookies.json` hoặc `mpv_layout.json` bị khoá hoặc hỏng thì route liên quan trả `500 *_FILE_UNREADABLE` và file giữ nguyên. Nếu `children.json` không đọc được thì nó bị đổi tên sang `.unreadable`, và không lần ghi nào thay nó cho tới khi đổi tên thành công.
 - **Ghi nguyên tử:** ghi vào file tạm, flush, rồi rename; thử lại tối đa 5 lần, mỗi lần cách 50 ms, khi Windows báo `EPERM`/`EBUSY`/`EACCES`.
 - **Tương thích với bản Python:** trong giai đoạn chạy song song, cả hai cùng đọc các file gốc nên service ghi đúng định dạng Python (tên và thứ tự field, thụt lề, UTF-8 không escape, line ending của hệ điều hành).
-- **Kênh backend không bao giờ ghi ra file**; chúng chỉ tồn tại trong bộ nhớ khi còn đăng nhập.
+- **Kênh backend không bao giờ ghi ra file**; chúng chỉ tồn tại trong bộ nhớ khi còn phiên.
 - **Gỡ cài đặt giữ thư mục dữ liệu**, trừ khi user đồng ý xoá.
 
 ---
 
 ## 6. Bảo mật và ràng buộc
 
-- **Chỉ loopback.** Service chỉ lắng nghe ở `127.0.0.1`. Quyền với brand do livestream-backend áp lên tài khoản mà service đăng nhập.
+- **Chỉ loopback.** Service chỉ lắng nghe ở `127.0.0.1`. Quyền với brand do livestream-backend áp lên tài khoản mà admin đẩy phiên sang.
 - **Mã truy cập** ([../src/modules/auth/](../src/modules/auth/)):
   - lần chạy đầu service tạo một mã ngẫu nhiên (32 byte, base64url) trong `access_token.json` ở thư mục dữ liệu; mã giữ nguyên qua các lần khởi động lại và nâng cấp. File thiếu hoặc sai định dạng thì tạo mã mới; file không đọc được (bị khoá) thì giữ nguyên file và dùng một mã chỉ trong bộ nhớ cho lần chạy đó;
   - mọi route dưới `/api/v1` trừ `GET /health` đòi `Authorization: Bearer <token>`, so sánh thời gian hằng; thiếu hoặc sai → `401 UNAUTHORIZED`. Kiểm tra là guard của Nest nên chạy sau hook Host/Origin và sau CORS, nhờ vậy trang admin đọc được `401`. Preflight `OPTIONS`, Swagger (`/docs`, `/docs-json`) và trang ghép nối không cần mã; Swagger có nút "Authorize" để "Try it out" gửi mã;
@@ -450,9 +450,9 @@ Những điểm cần nhớ:
   - ngoại lệ duy nhất là lần mở trang `/pair` ở cấp cửa sổ (`Sec-Fetch-Dest: document`), vì admin mở nó từ site khác; iframe, ảnh, script hay `fetch` tới `/pair` vẫn bị chặn.
   - Proxy dev **không được** viết lại `Host` thành loopback (Vite `changeOrigin: false`).
 - **CORS** chỉ mở cho `ALLOWED_ORIGINS` (mặc định `http://localhost:3004`, tức admin dev server), cho phép header `Content-Type` và `Authorization`.
-- **Địa chỉ backend:** `POST /backend/login` từ chối `AUTO_LIVES_BACKEND_URL` dạng `http://` trừ khi host là máy này (`127.0.0.0/8`, `::1`, `localhost`), trả `400 BACKEND_LOGIN_FAILED`, vì mật khẩu và cặp token sẽ đi qua mạng không mã hoá. `https://` luôn được nhận.
+- **Địa chỉ backend:** `PUT /backend/session` từ chối `AUTO_LIVES_BACKEND_URL` dạng `http://` trừ khi host là máy này (`127.0.0.0/8`, `::1`, `localhost`), trả `400 BACKEND_LOGIN_FAILED` mà không gọi backend, vì cặp token sẽ đi qua mạng không mã hoá. Phiên đã lưu cho địa chỉ như vậy không được dùng khi khởi động. `https://` luôn được nhận.
 - **Che bí mật:** `safeError` thay mọi URL (mọi scheme, kể cả `rtmp://`, `rtsp://`) và che giá trị cookie, token, authorization, chữ ký trước khi log hoặc trả lỗi. `BackendStatus` chỉ hiện host backend và email đã che; session id hiện dạng `•••1234`; brand id không bao giờ xuất hiện.
-- **Tài khoản backend chỉ là admin/super_admin.** Tài khoản shop vẫn dùng được kênh TikTok và kênh cookie local, nhưng không dùng được kênh backend.
+- **Mọi vai trò backend đều dùng được kênh backend.** Backend lọc brand, lịch và `play_url` theo tài khoản, nên tài khoản shop chỉ thấy shop của mình.
 - **Lệnh đọc không có tác dụng phụ.** Không `GET` nào gọi mạng hay khởi động tiến trình. Việc ra ngoài chỉ xảy ra khi có lệnh ghi, từ job, hoặc từ vòng sync.
 - **Chỉ chạy local.** Không có server deploy, không Dockerfile, không CI workflow trong cả ba repo. Installer được build trên máy Windows của developer.
 - **Kích thước phản hồi có giới hạn** (JSON từ nền tảng và từ backend; backend tối đa 8 MB), buffer IPC của mpv cũng có giới hạn, để một phản hồi bất thường không làm đầy bộ nhớ.
@@ -489,6 +489,7 @@ Tên phase trong cột thứ hai là tên dùng trong kế hoạch.
 | `feature/duypham-ts-parity-fixes` | QC sau parity | Parity trên stream thật (Python cổng 8767, exe cổng 8766, 8 kênh TikTok, Shopee cookie, backend): trạng thái hai bản khớp ở cả detector mpv và FFmpeg; wall, layout, restart rule, kill và orphan sweep đều đạt. Sửa sau QC: chỉ phát URL stream http(s), stop thắng start đang chờ, cửa sổ mpv không nhảy khi đọc settings lỗi, PowerShell và taskkill theo đường dẫn đầy đủ (sweep khớp được helper cửa sổ), installer chỉ dừng mpv/ffmpeg/service. | Cửa sổ mpv giữ ô "○ chờ live" cho mọi job đang chạy từ lúc job bắt đầu, giống Python. |
 | `feature/duypham-ts-parity-fixes` | Review và dọn code | Đọc danh sách tiến trình con của lần chạy trước trong file lock, để một lần launch lúc đang dọn mồ côi không làm mất bản ghi. `reg.exe` chạy theo đường dẫn System32; truy vấn registry đi qua `runHidden`, bỏ `execFileHidden`. Cửa sổ mpv hỏi lại ô bị timeout. Lần tra `play_url` bị cắt vì ngân sách resolve còn ít không bị cache và không tính là lỗi backend; refresh token bị từ chối khi tra `play_url` thì ghi lý do login kết thúc. Installer chỉ dừng service khi gỡ sau khi operator xác nhận; tên tiến trình lấy từ `ExeName`. Wall và cửa sổ mpv dùng chung thứ tự tile, lọc `live_only` và `visible`. Script đóng gói đọc hằng số một lần và tải tool song song. | Không đổi shape API, không đổi OpenAPI. |
 | `feature/duypham-ts-admin-session` | Bảo mật service local | Mã truy cập trong `access_token.json`, guard đòi `Authorization: Bearer` trên `/api/v1` trừ `/health` (`401 UNAUTHORIZED`), trang ghép nối `/pair` gửi mã cho admin bằng `postMessage`, CORS cho phép `Authorization`, OpenAPI khai báo scheme `bearer`. Đăng nhập backend từ chối `http://` tới máy khác. | Mã mới `UNAUTHORIZED`; admin phải ghép nối và gửi mã trên mọi request. Shape response không đổi. |
+| `feature/duypham-ts-admin-session` | Dùng phiên của admin | Bỏ `POST /backend/login\|logout`. Admin đẩy phiên của tài khoản đang đăng nhập bằng `PUT /backend/session` (kiểm tra bằng `/auth/me/access`) và xoá bằng `DELETE /backend/session`. Mã lỗi mới `BACKEND_SESSION_REJECTED`. | Mọi vai trò đều được nhận; cùng `user_id` chỉ thay token, không sync lại. `BACKEND_LOGIN_FAILED` giữ tên cho các lỗi còn lại. |
 | `feature/duypham-ts-remove-python` | Phase 7: gỡ bản Python | Xoá `livestream_qc/`, `server.py`, `qc_probe.py`, `approach_runner.py`, `requirements.txt`, `web/`, `scripts/setup_mpv.*`; README chỉ còn phần service. Trước khi xoá đã đối chiếu offline logic thuần giữa hai bản: `gridDimensions` (7440 trường hợp), `cleanLayoutSettings` (1813), `shopKey` (7) đều khớp. | Chỉ merge nhánh này sau khi đã chạy parity trên stream thật và chạy song song một thời gian. Không merge `dev` vào `master` (việc của chủ dự án). |
 
 Mỗi phase đều đi qua cùng một vòng: implement → lint, tsc, toàn bộ test, build → review nhiều lane + senior QC → sửa đến khi không còn finding MEDIUM trở lên → commit vào nhánh của phase trong chuỗi. Không phase nào merge thẳng vào `dev` hay `master`.
@@ -575,7 +576,7 @@ Trạng thái hiện tại: Phase 1 đến 7 đã xong và nằm trên chuỗi n
 - Giữ hay bỏ các tính năng Python: bảng lịch theo ngày, tổng quan KPI, nhóm "Cần kiểm tra", thumbnail trong danh sách.
 - Giới hạn số kênh mỗi máy (đề xuất khoảng 30 kênh live).
 - Hỗ trợ máy Windows dùng chung nhiều user.
-- Mô hình tài khoản backend cho service, và có cache `play_url` phía backend hay không (logout trên admin web sẽ kết thúc phiên của service).
+- Có cache `play_url` phía backend hay không.
 - Tự restart khi crash, và lưu lại lựa chọn monitor.
 - Cách đóng gói yt-dlp, FFmpeg, mpv.
 - Xác nhận các khác biệt của Phase 4a: dừng job xoá frame, cookie parking kiểm tra mỗi 5 s, `restartActive` restart song song, ghi `backend_session.json` lỗi thì không thử lại, `mpv_layout.json` có sẵn `show_mpv: true` thì giữ nguyên.

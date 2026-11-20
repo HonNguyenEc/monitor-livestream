@@ -472,16 +472,16 @@
         ]
       }
     },
-    "/api/v1/backend/login": {
-      "post": {
-        "operationId": "BackendController_login",
+    "/api/v1/backend/session": {
+      "put": {
+        "operationId": "BackendController_putSession",
         "parameters": [],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/BackendLoginDto"
+                "$ref": "#/components/schemas/BackendSessionDto"
               }
             }
           }
@@ -498,7 +498,7 @@
             }
           },
           "400": {
-            "description": "BAD_REQUEST or BACKEND_LOGIN_FAILED",
+            "description": "BAD_REQUEST or BACKEND_SESSION_REJECTED or BACKEND_LOGIN_FAILED",
             "content": {
               "application/json": {
                 "schema": {
@@ -536,11 +536,9 @@
             "bearer": []
           }
         ]
-      }
-    },
-    "/api/v1/backend/logout": {
-      "post": {
-        "operationId": "BackendController_logout",
+      },
+      "delete": {
+        "operationId": "BackendController_deleteSession",
         "parameters": [],
         "responses": {
           "200": {
@@ -1451,6 +1449,7 @@
           "NO_PLATFORM_SELECTED",
           "BACKEND_NOT_CONNECTED",
           "BACKEND_LOGIN_FAILED",
+          "BACKEND_SESSION_REJECTED",
           "STREAM_UNAVAILABLE",
           "SHOPS_FILE_UNREADABLE",
           "COOKIES_FILE_UNREADABLE",
@@ -1873,7 +1872,7 @@
           },
           "email": {
             "type": "string",
-            "description": "Masked login email, e.g. `ad•••@example.com`; empty while disconnected."
+            "description": "Masked email hint of the session push, e.g. `ad•••@example.com`; empty while disconnected or when none was sent."
           },
           "name": {
             "type": "string"
@@ -1912,20 +1911,30 @@
           "api_calls_5m"
         ]
       },
-      "BackendLoginDto": {
+      "BackendSessionDto": {
         "type": "object",
         "properties": {
+          "access_token": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "refresh_token": {
+            "type": "string",
+            "maxLength": 4096
+          },
           "email": {
             "type": "string",
-            "format": "email"
+            "description": "Display hint only: livestream-backend has no endpoint that returns the email.",
+            "maxLength": 256
           },
-          "password": {
-            "type": "string"
+          "name": {
+            "type": "string",
+            "maxLength": 256
           }
         },
         "required": [
-          "email",
-          "password"
+          "access_token",
+          "refresh_token"
         ]
       },
       "DetectionStateDto": {
