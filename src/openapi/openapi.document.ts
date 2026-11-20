@@ -4,6 +4,7 @@ import { DocumentBuilder, getSchemaPath, OpenAPIObject, SwaggerModule } from '@n
 import { ErrorCode } from '../common/constants/error-codes.constants';
 import { ERROR_CODE_SEPARATOR } from '../common/decorators/api-domain-errors.decorator';
 import { ErrorResponseDto } from '../common/dtos/error-response.dto';
+import { ACCESS_TOKEN_SECURITY, requiresAccessToken } from '../modules/auth';
 import { OPENAPI_DESCRIPTION, OPENAPI_TITLE, SWAGGER_PATH } from './openapi.constants';
 
 type PathItem = OpenAPIObject['paths'][string];
@@ -26,11 +27,15 @@ function addErrorResponse(operation: Operation, status: HttpStatus, description:
 
 // These errors come from app-wide checks, so every route can return them; declaring them per route would drift.
 function addAppWideErrors(document: OpenAPIObject): void {
-  for (const pathItem of Object.values(document.paths)) {
+  for (const [path, pathItem] of Object.entries(document.paths)) {
     for (const method of HTTP_METHODS) {
       const operation = pathItem[method];
       if (!operation) {
         continue;
+      }
+      if (requiresAccessToken(path)) {
+        operation.security = [{ [ACCESS_TOKEN_SECURITY]: [] }];
+        addErrorResponse(operation, HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHORIZED);
       }
       addErrorResponse(
         operation,
@@ -49,6 +54,7 @@ export function buildOpenApiDocument(app: INestApplication, version: string): Op
     .setTitle(OPENAPI_TITLE)
     .setDescription(OPENAPI_DESCRIPTION)
     .setVersion(version)
+    .addSecurity(ACCESS_TOKEN_SECURITY, { type: 'http', scheme: ACCESS_TOKEN_SECURITY })
     .build();
   const document = SwaggerModule.createDocument(app, config);
   addAppWideErrors(document);

@@ -6,6 +6,8 @@ export const ErrorMessage = {
   hostNotAllowed: 'Chỉ nhận request gửi tới localhost.',
   originNotAllowed: (origin: string): string => `Trang ${origin} không được phép ghi dữ liệu.`,
   crossSiteNotAllowed: 'Yêu cầu từ trang web khác không được phép.',
+  unauthorized:
+    'Trang chưa được ghép nối với Monitor Livestream trên máy này, hoặc mã truy cập đã đổi. Hãy ghép nối lại.',
   shopeeLiveUrlNotAllowed: (domains: readonly string[]): string =>
     `live_url của kênh Shopee phải là địa chỉ https thuộc ${domains.join(' hoặc ')}.`,
   noPlatformSelected: 'Chọn ít nhất một nền tảng để theo dõi.',
@@ -36,6 +38,8 @@ export const ErrorMessage = {
   backendNotConnected: 'Chưa đăng nhập backend.',
   backendUrlInvalid:
     'Địa chỉ backend của dịch vụ không hợp lệ. Hãy liên hệ quản trị viên để cài đặt lại dịch vụ.',
+  backendUrlNotSecure:
+    'Địa chỉ backend của dịch vụ dùng http:// tới máy khác, mật khẩu sẽ đi qua mạng mà không được mã hoá. Hãy liên hệ quản trị viên để đổi sang địa chỉ https://.',
   backendUnreachable:
     'Không kết nối được backend. Hãy kiểm tra mạng rồi thử lại; nếu vẫn lỗi, liên hệ quản trị viên.',
   backendWrongCredentials: 'Sai email hoặc mật khẩu.',

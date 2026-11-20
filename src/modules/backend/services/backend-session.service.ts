@@ -11,13 +11,14 @@ import { BackendConfig, backendConfig } from '../config/backend.config';
 import {
   ADMIN_ROLES,
   MSG_LOG_BACKEND_URL_INVALID,
+  MSG_LOG_BACKEND_URL_NOT_SECURE,
   MSG_LOG_CHECK_BACKEND_URL,
   LOGIN_PATH,
   NO_HTTP_STATUS,
 } from '../constants/backend.constants';
 import { BackendRequestError } from '../errors/backend-request.error';
 import { BackendSessionRepository } from '../repositories/backend-session.repository';
-import { apiUrl } from '../utils/backend-url';
+import { apiUrl, isSecureBaseUrl } from '../utils/backend-url';
 import { readLoginAnswer } from '../utils/backend-values';
 
 /** The service's own admin login to livestream-backend: log in, log out, and the stored session across restarts. */
@@ -54,6 +55,10 @@ export class BackendSessionService implements OnModuleInit {
     if (!baseUrl) {
       this.logger.warn(MSG_LOG_BACKEND_URL_INVALID);
       throw loginFailed(ErrorMessage.backendUrlInvalid);
+    }
+    if (!isSecureBaseUrl(baseUrl)) {
+      this.logger.warn(MSG_LOG_BACKEND_URL_NOT_SECURE);
+      throw loginFailed(ErrorMessage.backendUrlNotSecure);
     }
     let answer: unknown;
     try {

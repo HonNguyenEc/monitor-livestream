@@ -17,5 +17,6 @@ export const DOMAIN_ERROR_STATUS: Record<ErrorCode, HttpStatus> = {
   [ErrorCode.LAYOUT_FILE_UNREADABLE]: HttpStatus.INTERNAL_SERVER_ERROR,
   [ErrorCode.HOST_NOT_ALLOWED]: HttpStatus.FORBIDDEN,
   [ErrorCode.ORIGIN_NOT_ALLOWED]: HttpStatus.FORBIDDEN,
+  [ErrorCode.UNAUTHORIZED]: HttpStatus.UNAUTHORIZED,
   [ErrorCode.BAD_REQUEST]: HttpStatus.BAD_REQUEST,
 };

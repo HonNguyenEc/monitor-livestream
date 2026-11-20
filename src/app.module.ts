@@ -7,6 +7,7 @@ import { ENV_FILE } from './common/constants/app.constants';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { appConfig } from './config/app.config';
 import { DataDirModule } from './config/data-dir.module';
+import { AuthModule } from './modules/auth';
 import { resolveDataDir } from './config/runtime-paths';
 import { BackendModule } from './modules/backend';
 import { DetectionModule } from './modules/detection';
@@ -24,6 +25,7 @@ import { WallModule } from './modules/wall';
       envFilePath: join(resolveDataDir(), ENV_FILE),
     }),
     DataDirModule,
+    AuthModule,
     HealthModule,
     ShopsModule,
     DetectionModule,

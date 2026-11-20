@@ -14,6 +14,7 @@ export const ErrorCode = {
   LAYOUT_FILE_UNREADABLE: 'LAYOUT_FILE_UNREADABLE',
   HOST_NOT_ALLOWED: 'HOST_NOT_ALLOWED',
   ORIGIN_NOT_ALLOWED: 'ORIGIN_NOT_ALLOWED',
+  UNAUTHORIZED: 'UNAUTHORIZED',
   // Same code the validation pipe sends; for values only the service can check.
   BAD_REQUEST: 'BAD_REQUEST',
 } as const;

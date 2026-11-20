@@ -15,7 +15,7 @@ import { BackendSessionRepository } from '../repositories/backend-session.reposi
 import { BackendSessionService } from './backend-session.service';
 import { createDataDir, removeDataDir } from '../../../../test/helpers/data-dir';
 
-const BASE_URL = 'http://backend.test';
+const BASE_URL = 'https://backend.test';
 const LOGIN_URL = `${BASE_URL}/api/v1/auth/login`;
 const REFRESH_URL = `${BASE_URL}/api/v1/auth/refresh`;
 const BRANDS_URL = `${BASE_URL}/api/v1/brands`;
@@ -171,6 +171,32 @@ describe('BackendSessionService with its transport', () => {
       expect(message).toContain('quản trị viên');
       expect(message).not.toContain('.env');
       expect(request).not.toHaveBeenCalled();
+    });
+
+    it.each(['http://backend.test', 'http://10.0.0.5:8000', 'http://127.evil.test'])(
+      'refuses plain http to another machine (%s) without calling out',
+      async (url) => {
+        await start(url);
+
+        const { message } = await loginError();
+
+        expect(message).toContain('https://');
+        expect(request).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      'http://localhost:8000',
+      'http://127.0.0.1:8000',
+      'http://127.1.2.3',
+      'http://[::1]:8000',
+    ])('accepts plain http to this machine (%s)', async (url) => {
+      await start(url);
+      request.mockResolvedValue(LOGIN_ANSWER);
+
+      await service.login(USER.email, 'pw');
+
+      expect(transport.connected).toBe(true);
     });
 
     it('passes on an unexpected error from the login request', async () => {

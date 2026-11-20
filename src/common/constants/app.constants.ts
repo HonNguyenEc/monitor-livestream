@@ -1,4 +1,7 @@
 export const API_PREFIX = 'api/v1';
+export const HEALTH_ROUTE = 'health';
+/** Served outside API_PREFIX, so the admin can open it with window.open. */
+export const PAIR_ROUTE = 'pair';
 export const SHOPS_ROUTE = 'shops';
 export const FRAME_ROUTE = 'frame';
 export const LISTEN_HOST = '127.0.0.1';
@@ -6,6 +9,8 @@ export const LOCAL_HOSTNAMES = ['127.0.0.1', 'localhost', '[::1]'];
 export const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS'];
 export const SEC_FETCH_SITE_HEADER = 'sec-fetch-site';
 export const SEC_FETCH_CROSS_SITE = 'cross-site';
+export const SEC_FETCH_DEST_HEADER = 'sec-fetch-dest';
+export const SEC_FETCH_DEST_DOCUMENT = 'document';
 export const DEFAULT_QC_PORT = 8765;
 export const MIN_PORT = 1;
 export const MAX_PORT = 65535;
@@ -13,6 +18,7 @@ export const DEFAULT_ALLOWED_ORIGINS = 'http://localhost:3004';
 export const PACKAGE_JSON_FILE = 'package.json';
 export const UNKNOWN_VERSION = '0.0.0';
 export const CORS_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
+export const CORS_ALLOWED_HEADERS = ['Content-Type', 'Authorization'];
 export const APP_DATA_FOLDER = 'LiveQC';
 export const DATA_FOLDER = 'data';
 export const ENV_FILE = '.env';

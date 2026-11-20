@@ -2,8 +2,11 @@ import type { FastifyReply, FastifyRequest, onRequestHookHandler } from 'fastify
 
 import {
   LOCAL_HOSTNAMES,
+  PAIR_ROUTE,
   SAFE_METHODS,
   SEC_FETCH_CROSS_SITE,
+  SEC_FETCH_DEST_DOCUMENT,
+  SEC_FETCH_DEST_HEADER,
   SEC_FETCH_SITE_HEADER,
 } from '../constants/app.constants';
 import { DOMAIN_ERROR_STATUS } from '../constants/domain-error-status.constants';
@@ -36,7 +39,8 @@ function refuse(request: FastifyRequest, allowedOrigins: string[]): [ErrorCode, 
     return [ErrorCode.HOST_NOT_ALLOWED, ErrorMessage.hostNotAllowed];
   }
   const origin = request.headers.origin?.toLowerCase();
-  const fromOtherSite = request.headers[SEC_FETCH_SITE_HEADER] === SEC_FETCH_CROSS_SITE;
+  const fromOtherSite =
+    request.headers[SEC_FETCH_SITE_HEADER] === SEC_FETCH_CROSS_SITE && !isPairPageLoad(request);
   if (fromOtherSite && !(origin && allowedOrigins.includes(origin))) {
     return [ErrorCode.ORIGIN_NOT_ALLOWED, ErrorMessage.crossSiteNotAllowed];
   }
@@ -49,6 +53,15 @@ function refuse(request: FastifyRequest, allowedOrigins: string[]): [ErrorCode, 
     return [ErrorCode.ORIGIN_NOT_ALLOWED, ErrorMessage.originNotAllowed(origin)];
   }
   return null;
+}
+
+// The admin opens the pairing page from its own site and a navigation carries no Origin; the page posts
+// the token only to an allowed origin and refuses framing, so a cross-site page load is harmless.
+function isPairPageLoad(request: FastifyRequest): boolean {
+  return (
+    request.routeOptions.url === `/${PAIR_ROUTE}` &&
+    request.headers[SEC_FETCH_DEST_HEADER] === SEC_FETCH_DEST_DOCUMENT
+  );
 }
 
 // Pages served by this service itself (Swagger "Try it out") send their own origin; Host is already loopback here.

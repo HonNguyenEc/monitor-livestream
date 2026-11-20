@@ -2,6 +2,10 @@ export const BACKEND_URL_ENV = 'AUTO_LIVES_BACKEND_URL';
 export const DEFAULT_BACKEND_URL = 'http://localhost:8000';
 export const BACKEND_API_PREFIX = '/api/v1';
 export const TRAILING_SLASHES = /\/+$/;
+export const HTTPS_PROTOCOL = 'https:';
+/** URL.hostname values of this machine; URL parsing already turns 127.1 or 0x7f.0.0.1 into dotted form. */
+export const LOOPBACK_HOSTNAMES: readonly string[] = ['localhost', '[::1]'];
+export const LOOPBACK_IPV4 = /^127(\.\d{1,3}){3}$/;
 
 export const LOGIN_PATH = '/auth/login';
 export const REFRESH_PATH = '/auth/refresh';
@@ -56,6 +60,7 @@ export const MSG_PLAY_URL = 'play_url answer is not an object';
 
 // For the log only: an installed operator has no .env to edit, a developer does.
 export const MSG_LOG_BACKEND_URL_INVALID = `${BACKEND_URL_ENV} in the data folder .env is not an http(s) URL`;
+export const MSG_LOG_BACKEND_URL_NOT_SECURE = `${BACKEND_URL_ENV} in the data folder .env is plain http to another machine; use https`;
 export const MSG_LOG_CHECK_BACKEND_URL = `check ${BACKEND_URL_ENV} in the data folder .env`;
 
 export const MSG_NO_ANSWER = 'Backend did not answer';

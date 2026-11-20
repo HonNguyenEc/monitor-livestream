@@ -56,6 +56,7 @@ describe('AllExceptionsFilter', () => {
     LAYOUT_FILE_UNREADABLE: HttpStatus.INTERNAL_SERVER_ERROR,
     HOST_NOT_ALLOWED: HttpStatus.FORBIDDEN,
     ORIGIN_NOT_ALLOWED: HttpStatus.FORBIDDEN,
+    UNAUTHORIZED: HttpStatus.UNAUTHORIZED,
     BAD_REQUEST: HttpStatus.BAD_REQUEST,
   };
 

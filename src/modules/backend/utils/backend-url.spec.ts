@@ -1,4 +1,4 @@
-import { apiUrl, normalizeBaseUrl } from './backend-url';
+import { apiUrl, isSecureBaseUrl, normalizeBaseUrl } from './backend-url';
 
 describe('normalizeBaseUrl', () => {
   it.each([
@@ -21,6 +21,32 @@ describe('normalizeBaseUrl', () => {
     'https://example.vn/#top',
   ])('refuses %p', (raw) => {
     expect(normalizeBaseUrl(raw)).toBeNull();
+  });
+});
+
+describe('isSecureBaseUrl', () => {
+  it.each([
+    'https://api.example.vn',
+    'https://10.0.0.5',
+    'http://localhost:8000',
+    'http://127.0.0.1:8000',
+    'http://127.255.0.9',
+    'http://[::1]:8000',
+    normalizeBaseUrl('http://127.1')!,
+    normalizeBaseUrl('http://LOCALHOST')!,
+  ])('accepts %p', (url) => {
+    expect(isSecureBaseUrl(url)).toBe(true);
+  });
+
+  it.each([
+    'http://api.example.vn',
+    'http://10.0.0.5:8000',
+    'http://128.0.0.1',
+    'http://127.0.0.1.nip.io',
+    'http://localhost.evil.test',
+    'http://[::ffff:127.0.0.1]',
+  ])('refuses %p', (url) => {
+    expect(isSecureBaseUrl(url)).toBe(false);
   });
 });
 
