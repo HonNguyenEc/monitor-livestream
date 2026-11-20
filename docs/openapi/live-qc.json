@@ -1848,7 +1848,7 @@
           },
           "visible": {
             "type": "boolean",
-            "description": "False when the tile does not fit in rows × columns; the service reports every tile visible."
+            "description": "False when the tile does not fit in rows × columns."
           }
         },
         "required": [
@@ -1865,10 +1865,20 @@
             "$ref": "#/components/schemas/LayoutSettingsDto"
           },
           "screen": {
-            "$ref": "#/components/schemas/ScreenAreaDto"
+            "description": "The primary screen's work area (minus the taskbar) in physical pixels, read when the service starts.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ScreenAreaDto"
+              }
+            ]
           },
           "area": {
-            "$ref": "#/components/schemas/ScreenAreaDto"
+            "description": "The settings' x, y, width and height when width and height are set, otherwise the screen.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ScreenAreaDto"
+              }
+            ]
           },
           "aspects": {
             "type": "array",
@@ -1893,7 +1903,8 @@
             }
           },
           "rows": {
-            "type": "number"
+            "type": "number",
+            "description": "Grid size: a side set in the settings, or one computed from the tile count and the area."
           },
           "columns": {
             "type": "number"
@@ -2029,7 +2040,7 @@
           },
           "visible": {
             "type": "boolean",
-            "description": "False when the tile does not fit in rows × columns; the service reports every tile visible."
+            "description": "False when the tile does not fit in rows × columns."
           },
           "url": {
             "type": "string",

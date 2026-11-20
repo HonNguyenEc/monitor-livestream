@@ -102,8 +102,8 @@ Every non-2xx response has the same envelope as livestream-backend, so `getDetai
 | `POST /backend/login`              | `{email, password}`                        | `BackendStatus` (after a first sync, whose failure shows in `error`), or `400 BACKEND_LOGIN_FAILED`                                          | real (backend)                                                        |
 | `POST /backend/logout`             | —                                          | `BackendStatus`                                                                                                                              | real (backend)                                                        |
 | `POST /backend/sync`               | —                                          | `BackendStatus` after reading brands and board now (a failed read is `200` with `error` set), or `400 BACKEND_NOT_CONNECTED` without a login | real (backend)                                                        |
-| `GET /settings/layout`             | —                                          | `LayoutSnapshot`                                                                                                                             | real (settings in `mpv_layout.json`; `tiles` come from the channels); `screen`, `area`, `rows` and `columns` are sample until the grid layout (Phase 4b) |
-| `PUT /settings/layout`             | partial `LayoutSettings`                   | `LayoutSnapshot`                                                                                                                             | real (saved to `mpv_layout.json`); `screen`, `area`, `rows` and `columns` are sample, as in `GET` |
+| `GET /settings/layout`             | —                                          | `LayoutSnapshot`                                                                                                                             | real (settings in `mpv_layout.json`; `tiles` come from the channels; grid as in the Python tool, see below) |
+| `PUT /settings/layout`             | partial `LayoutSettings`                   | `LayoutSnapshot`                                                                                                                             | real (saved to `mpv_layout.json`) |
 | `GET /wall`                        | —                                          | `Wall`                                                                                                                                       | real                                                                  |
 | `POST /wall/:key/refresh`          | —                                          | `{url}` or `502 STREAM_UNAVAILABLE`                                                                                                          | real                                                                  |
 
@@ -177,6 +177,12 @@ LayoutSettings = { enabled; x; y; width; height /* either 0 = full work area */;
 // A successful PUT restarts running detection jobs only when `detector` or `show_mpv` changed (as the Python tool does), so they pick up the new detector or window mode.
 LayoutSnapshot = { settings: LayoutSettings; screen: Area; area: Area; aspects: Aspect[];
                    detectors: Detector[]; rows; columns; tiles: { key; label; live; visible }[] }
+// screen: the primary screen's work area (the screen minus the taskbar) in physical pixels, asked once when the service starts;
+//   1920 x 1080 until that answer comes (about a second) and when Windows cannot be asked.
+// area: x, y, width, height of the settings when width and height are both set, otherwise screen.
+// rows, columns: the grid for the tiles. A side set in the settings is kept, a side at 0 grows to fit the tile count;
+//   with both at 0, the column count that shows the biggest video of `aspect` in `area` (gap between cells, a 22 px caption per tile; the fewest columns on a tie).
+// visible: false for a tile past rows x columns (tiles are counted in the order listed).
 
 Wall = { settings: { rows; columns; gap; aspect; live_only }; detector: Detector;
          tiles: { key; label; live; visible; url: string | null }[] }  // url: signed HTTP-FLV, expires
@@ -222,7 +228,8 @@ These choices are deliberate; everything else in this section is Python behaviou
 - Stopping a job forgets its frame: `frame_url` is `null` and `GET /shops/:key/frame` is `404 FRAME_NOT_FOUND` until the next start finds one.
 - A `shops.json` that cannot be read while a job runs is no verdict: the attempt is skipped and tried again after the normal wait, so a live channel does not drift to `unknown`.
 - The monitor starts its jobs with the 2 s pause between starts only, not after the last one, and it follows a rename of a channel its keyed selection names (Monitor).
-- `live_only` lists only live tiles; Python also lists the others with `visible: false`. `visible` is always `true` until the grid layout exists (Python hides what does not fit `rows` x `columns`).
+- `live_only` lists only live tiles; Python also lists the others with `visible: false`.
+- `screen` is read once when the service starts; Python reads it on every call. A resolution or taskbar change shows after a restart of the service.
 - A stop waits at most 5 s for the processes of a job to end before it answers (`POST /shops/:key/detection/stop`, `POST /monitor/stop`, a delete or rename); a process still running after that is left to the kill already asked for. Python does not wait.
 - After frames are lost or the player exits, the next attempt waits 3 s. Python resolves again at once, so a player window the operator closes would reopen with no pause.
 - `show_mpv` defaults to `false`: with it on, every channel opens its own free-floating window until the desktop grid window exists (Python embedded them in one window).
@@ -394,3 +401,4 @@ All pages sit under one parent nav item, "Monitor Livestream", and are open to a
 - v1 + detection fixes: the tool of the selected detector is checked before every attempt; a stop waits at most 5 s; `restartActive` restarts jobs side by side and a stop during it wins; the monitor stops deselected jobs side by side. Response shapes are unchanged.
 - v1 + sample layout geometry: the table now says that `screen`, `area`, `rows` and `columns` of `LayoutSnapshot` are sample values until the grid layout exists. The mpv first-frame wait ends at 20 s even while a pipe answer is pending. Response shapes are unchanged.
 - v1 + product name: the service is called Monitor Livestream in every text (OpenAPI title and description, logs, installer, docs). Identifiers stay: `product: "live-qc"`, the `LiveQC` data folder, the executable and installer file names, the pipe prefix and the admin routes. Response shapes are unchanged.
+- v1 + grid layout: `screen`, `area`, `rows`, `columns` and `visible` of `LayoutSnapshot` are real, as in the Python tool; `visible` on `GET /wall` follows. Response shapes are unchanged.

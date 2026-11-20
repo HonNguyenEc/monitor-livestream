@@ -102,7 +102,7 @@ Code nằm trong [../src/](../src/). Quy ước chung:
 | [`detection`](../src/modules/detection/) | Job phát hiện live cho từng kênh: `DetectionJobManager`, `DetectionJob`, detector `MpvFrameDetector` và `FfmpegFrameDetector`, quy tắc verdict, cookie parking, `StreamRefresher` (resolve lại cho live wall). Route `detection/start`, `detection/stop`, `frame`. |
 | [`monitor`](../src/modules/monitor/) | `MonitorSupervisor`: giữ đúng một job cho mỗi kênh được chọn (theo nền tảng và danh sách key). Route `/monitor`. |
 | [`settings`](../src/modules/settings/) | Leaf. `LayoutSettingsStore` đọc/ghi `mpv_layout.json` theo định dạng, giá trị mặc định và cách kẹp giá trị của bản Python. |
-| [`layout`](../src/modules/layout/) | `GET/PUT /settings/layout`: trả settings, danh sách detector/aspect và các tile. `screen`, `area`, `rows`, `columns` hiện vẫn là giá trị mẫu (chờ Phase 4b). |
+| [`layout`](../src/modules/layout/) | `GET/PUT /settings/layout`: trả settings, danh sách detector/aspect, work area của màn hình chính (`WorkAreaProvider`, đọc một lần khi service khởi động), kích thước lưới (`gridDimensions`, giống `dimensions` của Python) và các tile; tile vượt quá `rows` x `columns` có `visible: false`. |
 | [`wall`](../src/modules/wall/) | `GET /wall` (tile của các job đang chạy, kèm URL stream gần nhất) và `POST /wall/:key/refresh` (resolve URL mới). |
 
 ### 3.2 `src/common/`, `src/config/`, `src/openapi/`
@@ -452,7 +452,7 @@ Lịch sử của bản viết lại TypeScript được sắp thành một chu�
 
 ```bash
 git branch --list "feature/duypham-ts-*"
-git log --format="%h %s" --reverse f84ae25..feature/duypham-ts-cleanup
+git log --format="%h %s" --reverse f84ae25..feature/duypham-ts-grid-desktop-window
 ```
 
 Tên phase trong cột thứ hai là tên dùng trong kế hoạch.
@@ -470,6 +470,7 @@ Tên phase trong cột thứ hai là tên dùng trong kế hoạch.
 | `feature/duypham-ts-cleanup` | Đổi tên | Gọi service là "Monitor Livestream" trong mọi văn bản (OpenAPI, log, installer, tài liệu). | Định danh kỹ thuật giữ tên cũ (`live-qc`, `LiveQC`). |
 | `feature/duypham-ts-cleanup` | Dọn code | Gom helper trùng (`safeErrorMessage`, `readJsonObject`, `isFile`, `textOf`, `toPlatform`, `settleWithin`), dùng `URL.parse` thay `parseUrl`, gộp hằng số trùng, bỏ field/option/export không ai đọc, dùng chung helper test. Script build exe đọc `node.exe` một lần; installer nhận tên thư mục qua `/D`. | Không đổi hành vi, không đổi OpenAPI. |
 | `feature/duypham-ts-cleanup` | Tài liệu | File này. | |
+| `feature/duypham-ts-grid-desktop-window` | Phase 4b: lưới thật | `gridDimensions` theo `dimensions` của Python (giữ cạnh đã đặt, cạnh 0 tự giãn, cả hai 0 thì chọn số cột cho video lớn nhất theo `aspect`). Work area màn hình chính đọc qua PowerShell (DPI-aware, pixel vật lý) một lần khi khởi động. `area` lấy từ settings khi có `width` và `height`. Tile vượt lưới có `visible: false`, `/wall` theo đó. | Đọc một lần để request đọc không bao giờ chạy tiến trình. Fallback 1920 x 1080 như Python. |
 
 Mỗi phase đều đi qua cùng một vòng: implement → lint, tsc, toàn bộ test, build → review nhiều lane + senior QC → sửa đến khi không còn finding MEDIUM trở lên → commit vào nhánh của phase trong chuỗi. Không phase nào merge thẳng vào `dev` hay `master`.
 
@@ -512,7 +513,8 @@ Mọi thứ còn lại trong phần detection đều giống bản Python (`live
 - **Dừng job thì xoá frame.** Python giữ lại frame.
 - **`shops.json` không đọc được** khi job đang chạy thì bỏ qua lần thử đó, không ghi verdict.
 - **Monitor:** chỉ nghỉ 2 s giữa các lần start (không nghỉ sau lần cuối) và theo kênh khi kênh đổi tên.
-- **`live_only`** chỉ liệt kê tile live. `visible` luôn `true` cho tới khi có grid layout.
+- **`live_only`** chỉ liệt kê tile live (Python liệt kê cả tile khác với `visible: false`).
+- **`screen`** chỉ đọc một lần khi service khởi động; đổi độ phân giải hay thanh taskbar thì phải restart service mới thấy.
 - **Dừng job chờ tối đa 5 s** để tiến trình thoát. Python không chờ.
 - **Chờ 3 s** sau khi mất frame hoặc player thoát; Python resolve lại ngay.
 - **`show_mpv` mặc định `false`.** Bật lên thì mỗi kênh mở một cửa sổ riêng, trôi tự do, cho tới khi có cửa sổ lưới desktop.
@@ -525,11 +527,11 @@ Mọi thứ còn lại trong phần detection đều giống bản Python (`live
 
 ## 9. Giới hạn hiện tại và việc tiếp theo
 
-Trạng thái hiện tại: Phase 1 đến 4a đã xong và nằm trên nhánh tích hợp; phần đổi tên đã nằm trên stack. Mọi endpoint đều là thật.
+Trạng thái hiện tại: Phase 1 đến 4b đã xong và nằm trên chuỗi nhánh `feature/duypham-ts-*`. Mọi endpoint đều là thật.
 
 **Giới hạn đang có:**
 
-- `screen`, `area`, `rows`, `columns` trong `LayoutSnapshot` vẫn là giá trị mẫu; `visible` luôn `true`.
+- `screen` chỉ đọc khi service khởi động.
 - Installer **chưa đóng gói** mpv, FFmpeg hay yt-dlp. `PlayerLocator` đã tìm bản mpv bundled trước, nhưng build chưa đặt mpv vào. FFmpeg và yt-dlp chỉ được tìm trong `<data>/tools` và `PATH`. Trên máy operator hiện phải tự cài (ví dụ `scripts/setup_mpv.ps1` cho mpv).
 - `show_mpv: true` mở các cửa sổ mpv rời, chưa xếp lưới.
 - Bản cài không có cách đặt `ALLOWED_ORIGINS` hay `AUTO_LIVES_BACKEND_URL` theo môi trường, ngoài việc tự tạo `.env` trong thư mục dữ liệu.
@@ -539,11 +541,10 @@ Trạng thái hiện tại: Phase 1 đến 4a đã xong và nằm trên nhánh t
 
 **Việc tiếp theo:**
 
-1. **Phase 4b**: grid layout thật (`screen`, `area`, `rows`, `columns`, `visible`) và hoàn thiện admin.
-2. **Phase 5**: đóng gói mpv, FFmpeg, yt-dlp cạnh file exe (kèm license), header Private Network Access, script phát hành, kiểm tra trên máy sạch (không console, SmartScreen, Defender), pilot với operator.
-3. **Phase 6**: cửa sổ mpv desktop, gồm một cửa sổ Win32 chứa các tile và mpv `--wid` vào từng tile.
-4. **Phase 7**: chạy parity, chạy song song một thời gian, rồi gỡ bản Python và merge `dev` vào `master`.
-5. Sau migration, các tính năng dự kiến: kiểm tra giỏ hàng, sản phẩm ghim, thanh mức âm thanh. Mỗi tính năng bắt đầu bằng research.
+1. **Phase 5**: đóng gói mpv, FFmpeg, yt-dlp cạnh file exe (kèm license), header Private Network Access, script phát hành, kiểm tra trên máy sạch (không console, SmartScreen, Defender), pilot với operator.
+2. **Phase 6**: cửa sổ mpv desktop, gồm một cửa sổ Win32 chứa các tile và mpv `--wid` vào từng tile.
+3. **Phase 7**: chạy parity, chạy song song một thời gian, rồi gỡ bản Python và merge `dev` vào `master`.
+4. Sau migration, các tính năng dự kiến: kiểm tra giỏ hàng, sản phẩm ghim, thanh mức âm thanh. Mỗi tính năng bắt đầu bằng research.
 
 **Quyết định đang chờ chủ dự án:**
 
