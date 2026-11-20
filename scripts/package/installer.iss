@@ -23,6 +23,15 @@
 #ifndef DataFolder
   #error DataFolder is required
 #endif
+#ifndef MpvFolder
+  #error MpvFolder is required
+#endif
+#ifndef ToolsFolder
+  #error ToolsFolder is required
+#endif
+#ifndef LicensesFolder
+  #error LicensesFolder is required
+#endif
 
 #define AppName "Monitor Livestream"
 #define AppPublisher "eCentric"
@@ -61,6 +70,9 @@ DeleteDataPrompt=Xóa luôn dữ liệu Monitor Livestream trên máy này (danh
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\{#SwaggerUiFolder}"
+Type: filesandordirs; Name: "{app}\{#MpvFolder}"
+Type: filesandordirs; Name: "{app}\{#ToolsFolder}"
+Type: filesandordirs; Name: "{app}\{#LicensesFolder}"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -78,9 +90,14 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/T /F /FI ""USERNAME eq {username}"
 procedure StopService;
 var
   ResultCode: Integer;
+  AppDir: String;
 begin
   // Without the user filter, an admin running Setup would also stop other users' instances.
   Exec(ExpandConstant('{sys}\taskkill.exe'), ExpandConstant('/T /F /FI "USERNAME eq {username}" /IM {#ExeName}'), '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  // An mpv or ffmpeg orphaned by a crash keeps its file locked; players started from elsewhere are left alone.
+  AppDir := ExpandConstant('{app}');
+  StringChangeEx(AppDir, '''', '''''', True);
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -NonInteractive -Command "Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith(''' + AppDir + '\'', [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
 function ServiceRunning: Boolean;

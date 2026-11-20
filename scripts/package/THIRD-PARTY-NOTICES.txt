@@ -1,0 +1,19 @@
+Monitor Livestream ships these programs unchanged, as separate executables it starts as child processes.
+The license texts are in this folder.
+
+mpv 0.42.0 (mpv\mpv.exe)
+  License: GNU General Public License version 2 or later; see mpv-LICENSE.GPL.txt and mpv-Copyright.txt.
+  Binary: https://github.com/mpv-player/mpv/releases/tag/v0.42.0 (mpv-v0.42.0-x86_64-pc-windows-msvc.zip)
+  Source: https://github.com/mpv-player/mpv/archive/refs/tags/v0.42.0.tar.gz
+
+Vulkan loader (mpvulkan-1.dll), from the same mpv release archive
+  License: Apache License 2.0; see vulkan-loader-LICENSE-2.0.txt.
+  Source: https://github.com/KhronosGroup/Vulkan-Loader
+
+FFmpeg n8.1.3-35-gf1acb0a266, LGPL build without GPL or nonfree components (toolsfmpeg.exe)
+  License: GNU Lesser General Public License version 3; see ffmpeg-LICENSE.txt and ffmpeg-COPYING.GPLv3.txt.
+  Binary: https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-11-17-12-40 (ffmpeg-n8.1.3-35-gf1acb0a266-win64-lgpl-8.1.zip)
+  Source: https://github.com/FFmpeg/FFmpeg/tree/f1acb0a266 and the build scripts at https://github.com/BtbN/FFmpeg-Builds
+  A different ffmpeg.exe placed in the tools folder of the data folder (%LOCALAPPDATA%\LiveQC\data	ools) is used instead of this one.
+
+mpv and FFmpeg may implement codecs covered by patents in some countries; these licenses grant no patent rights.

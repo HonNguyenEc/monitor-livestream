@@ -9,6 +9,7 @@ import {
   EXE_NAME,
   INSTALLER_BASENAME,
   INSTALLER_DIR,
+  LICENSES_FOLDER,
   MANIFEST_FILE,
   ROOT,
   VERSION,
@@ -18,6 +19,10 @@ const require = createRequire(import.meta.url);
 const { SWAGGER_UI_FOLDER } = require(join(ROOT, 'dist', 'openapi', 'openapi.constants.js'));
 const { APP_DATA_FOLDER, DATA_FOLDER } = require(
   join(ROOT, 'dist', 'common', 'constants', 'app.constants.js'),
+);
+const { TOOLS_FOLDER } = require(join(ROOT, 'dist', 'common', 'process', 'process.constants.js'));
+const { BUNDLED_MPV_FOLDER } = require(
+  join(ROOT, 'dist', 'modules', 'players', 'constants', 'players.constants.js'),
 );
 
 const ISS_PATH = join(ROOT, 'scripts', 'package', 'installer.iss');
@@ -77,6 +82,9 @@ execFileSync(
     `/DSwaggerUiFolder=${SWAGGER_UI_FOLDER}`,
     `/DAppDataFolder=${APP_DATA_FOLDER}`,
     `/DDataFolder=${DATA_FOLDER}`,
+    `/DMpvFolder=${BUNDLED_MPV_FOLDER}`,
+    `/DToolsFolder=${TOOLS_FOLDER}`,
+    `/DLicensesFolder=${LICENSES_FOLDER}`,
     ISS_PATH,
   ],
   { stdio: 'inherit' },

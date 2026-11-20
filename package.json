@@ -16,7 +16,7 @@
     "format": "prettier --write \"{src,test}/**/*.ts\"",
     "test": "jest",
     "openapi:export": "npm run build && node dist/openapi/export-openapi",
-    "package:exe": "nest build && node scripts/package/build-exe.mjs",
+    "package:exe": "nest build && node scripts/package/build-exe.mjs && node scripts/package/stage-tools.mjs",
     "package": "npm run package:exe && node scripts/package/build-installer.mjs"
   },
   "dependencies": {
