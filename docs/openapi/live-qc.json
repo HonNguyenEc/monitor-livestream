@@ -47,6 +47,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -70,6 +80,11 @@
         },
         "tags": [
           "shops"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       },
       "post": {
@@ -98,6 +113,16 @@
           },
           "400": {
             "description": "BAD_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
             "content": {
               "application/json": {
                 "schema": {
@@ -139,6 +164,11 @@
         },
         "tags": [
           "shops"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -162,6 +192,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ShopDetailDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
                 }
               }
             }
@@ -199,6 +239,11 @@
         },
         "tags": [
           "shops"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       },
       "put": {
@@ -236,6 +281,16 @@
           },
           "400": {
             "description": "BAD_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
             "content": {
               "application/json": {
                 "schema": {
@@ -287,6 +342,11 @@
         },
         "tags": [
           "shops"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       },
       "delete": {
@@ -304,6 +364,16 @@
         "responses": {
           "204": {
             "description": ""
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
           },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
@@ -348,6 +418,11 @@
         },
         "tags": [
           "shops"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -366,6 +441,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -379,6 +464,11 @@
         },
         "tags": [
           "backend"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -417,6 +507,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -430,6 +530,11 @@
         },
         "tags": [
           "backend"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -448,6 +553,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -461,6 +576,11 @@
         },
         "tags": [
           "backend"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -489,6 +609,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -502,6 +632,11 @@
         },
         "tags": [
           "backend"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -525,6 +660,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DetectionStateDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
                 }
               }
             }
@@ -562,6 +707,11 @@
         },
         "tags": [
           "detection"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -589,6 +739,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -602,6 +762,11 @@
         },
         "tags": [
           "detection"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -626,6 +791,16 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
                 }
               }
             }
@@ -663,6 +838,11 @@
         },
         "tags": [
           "detection"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -681,6 +861,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -694,6 +884,11 @@
         },
         "tags": [
           "monitor"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -732,6 +927,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -745,6 +950,11 @@
         },
         "tags": [
           "monitor"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -763,6 +973,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -776,6 +996,11 @@
         },
         "tags": [
           "monitor"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -790,6 +1015,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LayoutSnapshotDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
                 }
               }
             }
@@ -817,6 +1052,11 @@
         },
         "tags": [
           "settings"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       },
       "put": {
@@ -853,6 +1093,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -876,6 +1126,11 @@
         },
         "tags": [
           "settings"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -890,6 +1145,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WallResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
                 }
               }
             }
@@ -917,6 +1182,11 @@
         },
         "tags": [
           "wall"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -940,6 +1210,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WallRefreshResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
                 }
               }
             }
@@ -987,6 +1267,11 @@
         },
         "tags": [
           "wall"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     }
@@ -1000,6 +1285,12 @@
   "tags": [],
   "servers": [],
   "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
     "schemas": {
       "HealthResponseDto": {
         "type": "object",
@@ -1166,8 +1457,8 @@
           "LAYOUT_FILE_UNREADABLE",
           "HOST_NOT_ALLOWED",
           "ORIGIN_NOT_ALLOWED",
-          "BAD_REQUEST",
           "UNAUTHORIZED",
+          "BAD_REQUEST",
           "PAYMENT_REQUIRED",
           "FORBIDDEN",
           "NOT_FOUND",

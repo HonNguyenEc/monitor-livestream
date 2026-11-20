@@ -41,7 +41,7 @@ Repo này còn chứa công cụ Python cũ (`livestream_qc/`, `web/`, `server.p
 
 Các đường giao tiếp:
 
-1. **Trình duyệt (trang admin) → service local** qua `http://127.0.0.1:8765/api/v1`. Không gửi bearer token của admin; service dùng một axios instance riêng không có interceptor token.
+1. **Trình duyệt (trang admin) → service local** qua `http://127.0.0.1:8765/api/v1`, kèm `Authorization: Bearer <token>` là mã truy cập riêng của service mà admin nhận qua trang ghép nối `/pair` (xem mục 6). Không gửi bearer token của admin; service dùng một axios instance riêng, interceptor của nó gửi mã truy cập của service.
 2. **Service → livestream-backend** bằng **tài khoản admin riêng** mà operator đăng nhập trên trang "Kết nối backend". Service gọi `/api/v1/auth/login`, `/auth/refresh`, `/brands`, `/live-monitor/board`, `/brands/{brand_id}/livestream/play_url`.
 3. **Service → TikTok / Shopee** trực tiếp từ máy operator: TikTok room API, Shopee Seller Center (`banhang.shopee.vn`), `live.shopee.vn`.
 4. **Service → tiến trình con**: mpv (detector mặc định, chạy ẩn), FFmpeg (detector thay thế), yt-dlp (fallback của TikTok). Mọi tiến trình con đều chạy ẩn, không mở cửa sổ console.
@@ -64,7 +64,7 @@ flowchart LR
   CDN["CDN stream (FLV đã ký)"]
 
   AdminHost -->|tải trang| Browser
-  Browser -->|"/api/v1/* (không token)"| Service
+  Browser -->|"/api/v1/* (token của service)"| Service
   Browser -->|"GET /api/v1/live-qc/installer (token admin)"| Backend
   Backend -->|presigned URL| MinIO
   Service -->|"login, brands, board, play_url"| Backend
@@ -91,6 +91,7 @@ Code nằm trong [../src/](../src/). Quy ước chung:
 
 | Module | Việc chính |
 | --- | --- |
+| [`auth`](../src/modules/auth/) | Mã truy cập của service trong `access_token.json` (`AccessTokenRepository`), guard toàn cục đòi `Authorization: Bearer <token>` cho mọi route dưới `/api/v1` trừ `GET /health` (`AccessTokenGuard`, `401 UNAUTHORIZED`), trang ghép nối `GET /pair` (`PairController`, `PairPageService`). |
 | [`health`](../src/modules/health/) | `GET /health` trả `{product: "live-qc", status, version}`. Admin dùng nó để biết service có chạy không, có đúng chương trình không, và có cần cập nhật không. |
 | [`shops`](../src/modules/shops/) | Kênh local trong `shops.json` và cookie Seller Center trong `shopee_cookies.json`: đọc, thêm, sửa, xoá; quy tắc key/label giống bản Python; kiểm tra field theo nền tảng (`ShopFieldsValidator`). Gộp thêm kênh backend vào danh sách. `ChannelDirectory` là read model mà các module khác dùng để đọc kênh và dựng resolve request. |
 | [`shopee`](../src/modules/shopee/) | Leaf. `SellerCenterClient` (kiểm tra login bằng cookie, `sessionInfo`, tra phiên đang live), allow-list link Shopee (`shopee.vn`, `shp.ee`), quy tắc cookie, quy tắc "Seller Center đang lỗi" khác với "cookie bị từ chối". |
@@ -139,6 +140,7 @@ Code nằm trong [../src/](../src/). Quy ước chung:
    - xác định thư mục dữ liệu: bản đóng gói (Node SEA) dùng `%LOCALAPPDATA%\LiveQC\data`, chạy từ source dùng thư mục gốc repo;
    - bản đóng gói chuyển stdout/stderr vào `logs/live-qc.log` (nếu không ghi được thì dùng thư mục temp) và bắt lỗi fatal;
    - đọc `.env` trong thư mục dữ liệu (`QC_PORT`, `ALLOWED_ORIGINS`, `AUTO_LIVES_BACKEND_URL`);
+   - đọc hoặc tạo mã truy cập trong `access_token.json`;
    - dựng app Fastify, gắn hook bảo vệ, Swagger ở `/docs` (bản đóng gói lấy Swagger UI từ thư mục `swagger-ui` cạnh file exe);
    - `listen` ở `127.0.0.1:<QC_PORT>`. Nếu cổng đã bị chiếm thì instance thứ hai log lỗi rồi thoát, nên mỗi máy chỉ có một service;
    - **sau khi** đã giữ được cổng mới chạy `ChildProcessRegistry.sweepOrphans()`: kill những mpv/FFmpeg mà lần chạy trước bị crash bỏ lại. Một pid chỉ bị kill khi cả image lẫn thời điểm tạo khớp với bản ghi. Instance thứ hai không bao giờ đụng vào player của instance đầu;
@@ -408,6 +410,7 @@ Thư mục dữ liệu do `resolveDataDir()` quyết định:
 ├── shops.json              # kênh local (định dạng Python, thụt lề 4)
 ├── shopee_cookies.json     # BÍ MẬT: SPC_SC_SESSION theo user_id
 ├── backend_session.json    # BÍ MẬT: địa chỉ backend, cặp token, tóm tắt user admin
+├── access_token.json       # BÍ MẬT: mã truy cập của service ({"token": "..."}), admin ghép nối để nhận
 ├── mpv_layout.json         # settings layout/detector (định dạng Python)
 ├── tools/                  # (tuỳ chọn) yt-dlp.exe, ffmpeg.exe; được tìm trước bản đi kèm installer và trước PATH
 ├── runtime/                # chỉ service TypeScript dùng
@@ -421,7 +424,7 @@ Thư mục dữ liệu do `resolveDataDir()` quyết định:
 
 Những điểm cần nhớ:
 
-- **Bí mật:** `shopee_cookies.json`, `backend_session.json`, và `.env` nếu có. Không commit, không log, không đưa vào tài liệu hay vault. Mật khẩu backend không bao giờ được lưu.
+- **Bí mật:** `shopee_cookies.json`, `backend_session.json`, `access_token.json`, và `.env` nếu có. Không commit, không log, không đưa vào tài liệu hay vault. Mật khẩu backend không bao giờ được lưu.
 - **Không bao giờ ghi đè file không đọc được.** `shops.json`, `shopee_cookies.json` hoặc `mpv_layout.json` bị khoá hoặc hỏng thì route liên quan trả `500 *_FILE_UNREADABLE` và file giữ nguyên. Nếu `children.json` không đọc được thì nó bị đổi tên sang `.unreadable`, và không lần ghi nào thay nó cho tới khi đổi tên thành công.
 - **Ghi nguyên tử:** ghi vào file tạm, flush, rồi rename; thử lại tối đa 5 lần, mỗi lần cách 50 ms, khi Windows báo `EPERM`/`EBUSY`/`EACCES`.
 - **Tương thích với bản Python:** trong giai đoạn chạy song song, cả hai cùng đọc các file gốc nên service ghi đúng định dạng Python (tên và thứ tự field, thụt lề, UTF-8 không escape, line ending của hệ điều hành).
@@ -432,14 +435,22 @@ Những điểm cần nhớ:
 
 ## 6. Bảo mật và ràng buộc
 
-- **Chỉ loopback.** Service chỉ lắng nghe ở `127.0.0.1` và không có xác thực: không kiểm tra bearer token của admin. Quyền với brand do livestream-backend áp lên tài khoản mà service đăng nhập.
+- **Chỉ loopback.** Service chỉ lắng nghe ở `127.0.0.1`. Quyền với brand do livestream-backend áp lên tài khoản mà service đăng nhập.
+- **Mã truy cập** ([../src/modules/auth/](../src/modules/auth/)):
+  - lần chạy đầu service tạo một mã ngẫu nhiên (32 byte, base64url) trong `access_token.json` ở thư mục dữ liệu; mã giữ nguyên qua các lần khởi động lại và nâng cấp. File thiếu hoặc sai định dạng thì tạo mã mới; file không đọc được (bị khoá) thì giữ nguyên file và dùng một mã chỉ trong bộ nhớ cho lần chạy đó;
+  - mọi route dưới `/api/v1` trừ `GET /health` đòi `Authorization: Bearer <token>`, so sánh thời gian hằng; thiếu hoặc sai → `401 UNAUTHORIZED`. Kiểm tra là guard của Nest nên chạy sau hook Host/Origin và sau CORS, nhờ vậy trang admin đọc được `401`. Preflight `OPTIONS`, Swagger (`/docs`, `/docs-json`) và trang ghép nối không cần mã; Swagger có nút "Authorize" để "Try it out" gửi mã;
+  - **ghép nối:** admin mở `GET /pair?origin=<origin của admin>` bằng `window.open`. `origin` phải nằm đúng trong `ALLOWED_ORIGINS`, nếu không trang trả `400`. Trang hỏi "Cho phép <origin> điều khiển Monitor Livestream trên máy này?"; bấm "Cho phép" thì trang gửi `{type: 'monitor-livestream-token', token}` qua `window.opener.postMessage` với targetOrigin đúng bằng `origin`, rồi tự đóng. Trang có CSP `default-src 'none'` với nonce riêng mỗi lần, `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`;
+  - vì targetOrigin, chỉ cửa sổ của origin được phép nhận được mã; trang khác tự mở `/pair` thì chính nó là opener nên không nhận gì. Hook Host chặn DNS rebinding đọc trang, và trang không cho nhúng vào iframe;
+  - gỡ cài đặt giữ `access_token.json` cùng thư mục dữ liệu, trừ khi operator đồng ý xoá.
 - **Hook Host/Origin** ([../src/common/hooks/local-request.hook.ts](../src/common/hooks/local-request.hook.ts)), áp cho mọi route kể cả Swagger:
   - `Host` không phải `127.0.0.1`, `localhost` hoặc `[::1]` → `403 HOST_NOT_ALLOWED`, chống DNS rebinding;
   - request ghi (không phải GET/HEAD/OPTIONS) có `Origin` nằm ngoài `ALLOWED_ORIGINS` và không phải origin của chính service → `403 ORIGIN_NOT_ALLOWED`, chống CSRF;
   - request bất kỳ, kể cả đọc, mà trình duyệt đánh dấu `Sec-Fetch-Site: cross-site` và không có `Origin` hợp lệ → `403`, để trang web khác không đọc được service qua thẻ img, script hay form;
-  - client không gửi `Sec-Fetch-Site` (curl, bản Python) không bị ảnh hưởng.
+  - client không gửi `Sec-Fetch-Site` (curl, bản Python) không bị ảnh hưởng;
+  - ngoại lệ duy nhất là lần mở trang `/pair` ở cấp cửa sổ (`Sec-Fetch-Dest: document`), vì admin mở nó từ site khác; iframe, ảnh, script hay `fetch` tới `/pair` vẫn bị chặn.
   - Proxy dev **không được** viết lại `Host` thành loopback (Vite `changeOrigin: false`).
-- **CORS** chỉ mở cho `ALLOWED_ORIGINS` (mặc định `http://localhost:3004`, tức admin dev server).
+- **CORS** chỉ mở cho `ALLOWED_ORIGINS` (mặc định `http://localhost:3004`, tức admin dev server), cho phép header `Content-Type` và `Authorization`.
+- **Địa chỉ backend:** `POST /backend/login` từ chối `AUTO_LIVES_BACKEND_URL` dạng `http://` trừ khi host là máy này (`127.0.0.0/8`, `::1`, `localhost`), trả `400 BACKEND_LOGIN_FAILED`, vì mật khẩu và cặp token sẽ đi qua mạng không mã hoá. `https://` luôn được nhận.
 - **Che bí mật:** `safeError` thay mọi URL (mọi scheme, kể cả `rtmp://`, `rtsp://`) và che giá trị cookie, token, authorization, chữ ký trước khi log hoặc trả lỗi. `BackendStatus` chỉ hiện host backend và email đã che; session id hiện dạng `•••1234`; brand id không bao giờ xuất hiện.
 - **Tài khoản backend chỉ là admin/super_admin.** Tài khoản shop vẫn dùng được kênh TikTok và kênh cookie local, nhưng không dùng được kênh backend.
 - **Lệnh đọc không có tác dụng phụ.** Không `GET` nào gọi mạng hay khởi động tiến trình. Việc ra ngoài chỉ xảy ra khi có lệnh ghi, từ job, hoặc từ vòng sync.
@@ -454,7 +465,7 @@ Lịch sử của bản viết lại TypeScript được sắp thành một chu�
 
 ```bash
 git branch --list "feature/duypham-ts-*"
-git log --format="%h %s" --reverse f84ae25..feature/duypham-ts-parity-fixes
+git log --format="%h %s" --reverse f84ae25..feature/duypham-ts-admin-session
 ```
 
 Tên phase trong cột thứ hai là tên dùng trong kế hoạch.
@@ -477,6 +488,7 @@ Tên phase trong cột thứ hai là tên dùng trong kế hoạch.
 | `feature/duypham-ts-grid-desktop-window` | Phase 6: cửa sổ mpv desktop | Module `cluster-window`: cửa sổ WinForms trong PowerShell ẩn (mã C# nhúng trong service, chạy bằng `-EncodedCommand`, nói chuyện qua JSON từng dòng). mpv.exe được hiển thị vẽ vào ô của nó (`--wid`). Lưới, caption `● LIVE` / `○ chờ live`, `live_only`, `gap`, `ontop`, vị trí và kích thước cửa sổ giống Python; cửa sổ chỉ hiện khi detector là mpv, `show_mpv` bật và có ô hiển thị; vị trí operator kéo được lưu lại. Lưới của `GET /settings/layout` tính theo vùng client của cửa sổ khi cửa sổ đang chạy. | Không thêm file exe: dùng .NET Framework có sẵn trên Windows. `show_mpv` vẫn mặc định `false`. |
 | `feature/duypham-ts-parity-fixes` | QC sau parity | Parity trên stream thật (Python cổng 8767, exe cổng 8766, 8 kênh TikTok, Shopee cookie, backend): trạng thái hai bản khớp ở cả detector mpv và FFmpeg; wall, layout, restart rule, kill và orphan sweep đều đạt. Sửa sau QC: chỉ phát URL stream http(s), stop thắng start đang chờ, cửa sổ mpv không nhảy khi đọc settings lỗi, PowerShell và taskkill theo đường dẫn đầy đủ (sweep khớp được helper cửa sổ), installer chỉ dừng mpv/ffmpeg/service. | Cửa sổ mpv giữ ô "○ chờ live" cho mọi job đang chạy từ lúc job bắt đầu, giống Python. |
 | `feature/duypham-ts-parity-fixes` | Review và dọn code | Đọc danh sách tiến trình con của lần chạy trước trong file lock, để một lần launch lúc đang dọn mồ côi không làm mất bản ghi. `reg.exe` chạy theo đường dẫn System32; truy vấn registry đi qua `runHidden`, bỏ `execFileHidden`. Cửa sổ mpv hỏi lại ô bị timeout. Lần tra `play_url` bị cắt vì ngân sách resolve còn ít không bị cache và không tính là lỗi backend; refresh token bị từ chối khi tra `play_url` thì ghi lý do login kết thúc. Installer chỉ dừng service khi gỡ sau khi operator xác nhận; tên tiến trình lấy từ `ExeName`. Wall và cửa sổ mpv dùng chung thứ tự tile, lọc `live_only` và `visible`. Script đóng gói đọc hằng số một lần và tải tool song song. | Không đổi shape API, không đổi OpenAPI. |
+| `feature/duypham-ts-admin-session` | Bảo mật service local | Mã truy cập trong `access_token.json`, guard đòi `Authorization: Bearer` trên `/api/v1` trừ `/health` (`401 UNAUTHORIZED`), trang ghép nối `/pair` gửi mã cho admin bằng `postMessage`, CORS cho phép `Authorization`, OpenAPI khai báo scheme `bearer`. Đăng nhập backend từ chối `http://` tới máy khác. | Mã mới `UNAUTHORIZED`; admin phải ghép nối và gửi mã trên mọi request. Shape response không đổi. |
 | `feature/duypham-ts-remove-python` | Phase 7: gỡ bản Python | Xoá `livestream_qc/`, `server.py`, `qc_probe.py`, `approach_runner.py`, `requirements.txt`, `web/`, `scripts/setup_mpv.*`; README chỉ còn phần service. Trước khi xoá đã đối chiếu offline logic thuần giữa hai bản: `gridDimensions` (7440 trường hợp), `cleanLayoutSettings` (1813), `shopKey` (7) đều khớp. | Chỉ merge nhánh này sau khi đã chạy parity trên stream thật và chạy song song một thời gian. Không merge `dev` vào `master` (việc của chủ dự án). |
 
 Mỗi phase đều đi qua cùng một vòng: implement → lint, tsc, toàn bộ test, build → review nhiều lane + senior QC → sửa đến khi không còn finding MEDIUM trở lên → commit vào nhánh của phase trong chuỗi. Không phase nào merge thẳng vào `dev` hay `master`.
