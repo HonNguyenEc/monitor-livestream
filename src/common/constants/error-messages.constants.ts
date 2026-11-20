@@ -35,20 +35,17 @@ export const ErrorMessage = {
     `Không đọc được ${file} (đang bị khoá hoặc sai định dạng JSON). Dữ liệu không bị ghi đè; hãy sửa hoặc khôi phục file rồi thử lại.`,
   fieldMustNotBeNull: (field: string): string => `${field} must not be null`,
   userIdNeedsCookie: 'Đổi user_id cần dán cookie Seller Center mới của kênh đó.',
-  backendNotConnected: 'Chưa đăng nhập backend.',
+  backendNotConnected:
+    'Dịch vụ chưa nhận phiên đăng nhập từ trang admin. Hãy mở trang admin để kết nối.',
   backendUrlInvalid:
     'Địa chỉ backend của dịch vụ không hợp lệ. Hãy liên hệ quản trị viên để cài đặt lại dịch vụ.',
   backendUrlNotSecure:
-    'Địa chỉ backend của dịch vụ dùng http:// tới máy khác, mật khẩu sẽ đi qua mạng mà không được mã hoá. Hãy liên hệ quản trị viên để đổi sang địa chỉ https://.',
+    'Địa chỉ backend của dịch vụ dùng http:// tới máy khác, phiên đăng nhập sẽ đi qua mạng mà không được mã hoá. Hãy liên hệ quản trị viên để đổi sang địa chỉ https://.',
   backendUnreachable:
     'Không kết nối được backend. Hãy kiểm tra mạng rồi thử lại; nếu vẫn lỗi, liên hệ quản trị viên.',
-  backendWrongCredentials: 'Sai email hoặc mật khẩu.',
-  backendLoginRefused: (status: number, detail: string): string =>
-    `Backend từ chối đăng nhập (HTTP ${status})${detail ? `: ${detail}` : '.'}`,
-  backendLoginAnswerInvalid: 'Backend trả về dữ liệu đăng nhập không hợp lệ.',
-  backendNotAdmin: (email: string, role: string): string =>
-    `Tài khoản ${email} có quyền '${role}'; cần tài khoản admin.`,
-  backendLoginExpired: 'Phiên đăng nhập backend đã hết hạn, hãy đăng nhập lại.',
+  backendSessionRejected:
+    'Backend không nhận phiên đăng nhập này (đã hết hạn, đã đăng xuất hoặc tài khoản bị khoá). Hãy đăng nhập lại trang admin.',
+  backendSessionEnded: 'Phiên đăng nhập admin đã kết thúc; hãy mở trang admin để kết nối lại.',
   backendNoAnswer: 'Không kết nối được backend.',
   backendAnswerInvalid: 'Backend trả về dữ liệu không hợp lệ.',
   backendAnswered: (status: number, detail: string): string =>

@@ -7,11 +7,8 @@ export const HTTPS_PROTOCOL = 'https:';
 export const LOOPBACK_HOSTNAMES: readonly string[] = ['localhost', '[::1]'];
 export const LOOPBACK_IPV4 = /^127(\.\d{1,3}){3}$/;
 
-export const LOGIN_PATH = '/auth/login';
+export const ME_ACCESS_PATH = '/auth/me/access';
 export const REFRESH_PATH = '/auth/refresh';
-
-// Other roles see only their own brands, so the QC list would be silently partial.
-export const ADMIN_ROLES: readonly string[] = ['admin', 'super_admin'];
 
 /** BackendRequestError.status when no HTTP answer exists: the backend did not answer, or no request was sent. */
 export const NO_HTTP_STATUS = 0;
@@ -52,6 +49,11 @@ export const SESSION_SOURCE_SCHEDULE = 'theo lịch';
 export const SESSION_SOURCE_CURRENT = 'phiên hiện tại của shop';
 
 export const VALIDATION_SEPARATOR = '; ';
+
+// A token goes into an Authorization header, so only visible ASCII; the backend's JWTs are far shorter than the cap.
+export const SESSION_TOKEN_PATTERN = /^[!-~]+$/;
+export const SESSION_TOKEN_MAX_LENGTH = 4096;
+export const SESSION_HINT_MAX_LENGTH = 256;
 
 export const MSG_BRANDS = 'Brands answer is not a list of objects';
 export const MSG_BRAND_ID = 'Brand without an id';

@@ -16,18 +16,19 @@ import { BackendSessionService } from './backend-session.service';
 import { createDataDir, removeDataDir } from '../../../../test/helpers/data-dir';
 
 const BASE_URL = 'https://backend.test';
-const LOGIN_URL = `${BASE_URL}/api/v1/auth/login`;
+const ACCESS_URL = `${BASE_URL}/api/v1/auth/me/access`;
 const REFRESH_URL = `${BASE_URL}/api/v1/auth/refresh`;
 const BRANDS_URL = `${BASE_URL}/api/v1/brands`;
 const USER = { id: 7, email: 'admin@example.com', name: 'Admin', role: 'admin' };
-const LOGIN_ANSWER = { access_token: 'a1', refresh_token: 'r1', user: { ...USER, shop_name: '' } };
+const ACCESS = { user_id: 7, role: 'admin', all_brands: false, brand_ids: ['b1'], pages: [] };
+const INPUT = { access_token: 'a1', refresh_token: 'r1', email: USER.email, name: USER.name };
 const STORED = { base_url: BASE_URL, access_token: 'a1', refresh_token: 'r1', user: USER };
 const RENEWED = { access_token: 'a2', refresh_token: 'r2' };
 
 type Answer = unknown;
 
 interface Routes {
-  login?: () => Promise<unknown>;
+  access?: () => Promise<unknown>;
   refresh?: () => Promise<unknown>;
   /** Answer of a GET sent with `token`; defaults to 401 for the stored token a1, else [token]. */
   get?: (token: string) => Promise<unknown>;
@@ -78,7 +79,7 @@ describe('BackendSessionService with its transport', () => {
 
   const route = (routes: Routes): void => {
     request.mockImplementation((_method: string, url: string, options: { token?: string }) => {
-      if (url === LOGIN_URL) return (routes.login ?? (() => settle(LOGIN_ANSWER)))();
+      if (url === ACCESS_URL) return (routes.access ?? (() => settle(ACCESS)))();
       if (url === REFRESH_URL) return (routes.refresh ?? (() => settle(RENEWED)))();
       const token = options.token ?? '';
       if (routes.get) return routes.get(token);
@@ -111,10 +112,10 @@ describe('BackendSessionService with its transport', () => {
     });
   };
 
-  const loginError = async (): Promise<DomainException> => {
-    const error = await service.login(USER.email, 'pw').catch((caught: unknown) => caught);
+  const connectError = async (code: string, input: object = INPUT): Promise<DomainException> => {
+    const error = await service.connect(input as typeof INPUT).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(DomainException);
-    expect((error as DomainException).code).toBe('BACKEND_LOGIN_FAILED');
+    expect((error as DomainException).code).toBe(code);
     return error as DomainException;
   };
 
@@ -125,48 +126,78 @@ describe('BackendSessionService with its transport', () => {
 
   afterEach(() => removeDataDir(dir));
 
-  describe('login', () => {
-    it('stores the session of an admin and never the password', async () => {
+  describe('connect', () => {
+    it('checks the access token, stores the session and answers that the account changed', async () => {
       await start(`${BASE_URL}/api/v1/`);
-      request.mockResolvedValue(LOGIN_ANSWER);
+      route({});
 
-      await service.login(USER.email, 'pw');
+      expect(await service.connect(INPUT)).toBe(true);
 
-      expect(request).toHaveBeenCalledWith('POST', LOGIN_URL, {
-        body: { email: USER.email, password: 'pw' },
-      });
+      expect(request).toHaveBeenCalledWith('GET', ACCESS_URL, { token: 'a1' });
       expect(transport.connected).toBe(true);
       expect(transport.user).toEqual(USER);
       expect(await storedSession()).toEqual(STORED);
     });
 
-    it.each([
-      ['wrong credentials', unauthorized(), 'Sai email hoặc mật khẩu.'],
-      ['no answer', new BackendRequestError('x', NO_HTTP_STATUS), 'Không kết nối được backend'],
-      ['a locked account', new BackendRequestError('x', 403, 'Locked'), '(HTTP 403): Locked'],
-    ])('reports %s', async (_case, error, text) => {
+    it.each(['shop', 'super_admin'])('accepts an account of role %s', async (role) => {
       await start();
-      request.mockRejectedValue(error);
+      route({ access: () => settle({ ...ACCESS, role }) });
 
-      expect((await loginError()).message).toContain(text);
+      await service.connect(INPUT);
+
+      expect(transport.user?.role).toBe(role);
+    });
+
+    it('stores empty hints when the push has none', async () => {
+      await start();
+      route({});
+
+      await service.connect({ access_token: 'a1', refresh_token: 'r1' });
+
+      expect(transport.user).toEqual({ ...USER, email: '', name: '' });
+    });
+
+    it.each([HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN])(
+      'answers BACKEND_SESSION_REJECTED when me/access answers %p, and stores nothing',
+      async (status) => {
+        await start();
+        route({ access: () => settle(new BackendRequestError('x', status)) });
+
+        const { message } = await connectError('BACKEND_SESSION_REJECTED');
+
+        expect(message).toContain('đăng nhập lại trang admin');
+        expect(transport.connected).toBe(false);
+        await expectNoSessionFile();
+      },
+    );
+
+    it.each([
+      ['no answer', new BackendRequestError('x', NO_HTTP_STATUS), 'Không kết nối được backend'],
+      ['another error', new BackendRequestError('x', 500, 'down'), 'HTTP 500: down'],
+      ['an answer without user_id', { role: 'admin' }, 'không hợp lệ'],
+      ['an answer without role', { user_id: 7 }, 'không hợp lệ'],
+    ])('answers BACKEND_LOGIN_FAILED for %s', async (_case, answer, text) => {
+      await start();
+      route({ access: () => settle(answer) });
+
+      expect((await connectError('BACKEND_LOGIN_FAILED')).message).toContain(text);
       expect(transport.connected).toBe(false);
     });
 
-    it.each([
-      ['a role that is not admin', { ...LOGIN_ANSWER, user: { ...USER, role: 'shop' } }],
-      ['an answer without tokens', { user: USER }],
-    ])('refuses %s and stores nothing', async (_case, answer) => {
-      await start();
-      request.mockResolvedValue(answer);
+    it('keeps the current session when a push is refused', async () => {
+      await startLoggedIn();
+      route({ access: () => settle(unauthorized()) });
 
-      await loginError();
-      await expectNoSessionFile();
+      await connectError('BACKEND_SESSION_REJECTED', { ...INPUT, access_token: 'a5' });
+
+      expect(transport.current()).toMatchObject({ access_token: 'a1' });
+      expect(await storedSession()).toEqual(STORED);
     });
 
     it('refuses an AUTO_LIVES_BACKEND_URL that is not http(s) without calling out', async () => {
       await start('backend.test');
 
-      const { message } = await loginError();
+      const { message } = await connectError('BACKEND_LOGIN_FAILED');
 
       expect(message).toContain('quản trị viên');
       expect(message).not.toContain('.env');
@@ -178,7 +209,7 @@ describe('BackendSessionService with its transport', () => {
       async (url) => {
         await start(url);
 
-        const { message } = await loginError();
+        const { message } = await connectError('BACKEND_LOGIN_FAILED');
 
         expect(message).toContain('https://');
         expect(request).not.toHaveBeenCalled();
@@ -192,28 +223,105 @@ describe('BackendSessionService with its transport', () => {
       'http://[::1]:8000',
     ])('accepts plain http to this machine (%s)', async (url) => {
       await start(url);
-      request.mockResolvedValue(LOGIN_ANSWER);
+      request.mockResolvedValue(ACCESS);
 
-      await service.login(USER.email, 'pw');
+      await service.connect(INPUT);
 
       expect(transport.connected).toBe(true);
     });
 
-    it('passes on an unexpected error from the login request', async () => {
+    it('passes on an unexpected error from the check', async () => {
       await start();
       request.mockRejectedValue(new TypeError('bug'));
 
-      await expect(service.login(USER.email, 'pw')).rejects.toBeInstanceOf(TypeError);
+      await expect(service.connect(INPUT)).rejects.toBeInstanceOf(TypeError);
     });
 
-    it('keeps a login whose session file cannot be saved', async () => {
+    it('keeps a session whose file cannot be saved', async () => {
       await start();
-      request.mockResolvedValue(LOGIN_ANSWER);
+      route({});
       jest.spyOn(repository, 'store').mockRejectedValue(new Error('EPERM'));
 
-      await service.login(USER.email, 'pw');
+      await service.connect(INPUT);
 
       expect(transport.connected).toBe(true);
+    });
+
+    it('does nothing and calls nothing for the token pair it already has', async () => {
+      await startLoggedIn();
+      const before = transport.epoch;
+
+      expect(await service.connect(INPUT)).toBe(false);
+
+      expect(request).not.toHaveBeenCalled();
+      expect(transport.epoch).toBe(before);
+    });
+
+    it('swaps in newer tokens of the same account and keeps the epoch and the hints', async () => {
+      await startLoggedIn();
+      route({});
+      const before = transport.epoch;
+
+      expect(await service.connect({ access_token: 'a2', refresh_token: 'r2' })).toBe(false);
+
+      expect(transport.epoch).toBe(before);
+      expect(transport.user).toEqual(USER);
+      expect(await storedSession()).toEqual({ ...STORED, ...RENEWED });
+    });
+
+    it('takes the new hints of the same account', async () => {
+      await startLoggedIn();
+      route({});
+
+      await service.connect({ ...INPUT, access_token: 'a2', name: 'Renamed' });
+
+      expect(transport.user).toEqual({ ...USER, name: 'Renamed' });
+    });
+
+    it('ends the epoch and answers true for another account', async () => {
+      await startLoggedIn();
+      route({ access: () => settle({ ...ACCESS, user_id: 8, role: 'shop' }) });
+      const before = transport.epoch;
+      const input = { access_token: 'a8', refresh_token: 'r8', email: 'shop@example.com' };
+
+      expect(await service.connect(input)).toBe(true);
+
+      expect(transport.epoch).toBe(before + 1);
+      expect(transport.user).toEqual({ id: 8, email: 'shop@example.com', name: '', role: 'shop' });
+    });
+  });
+
+  describe('a push overtaken by a newer call', () => {
+    it('is dropped when a disconnect arrives during its check', async () => {
+      await start();
+      const check = deferred();
+      route({ access: () => check.promise });
+      const push = service.connect(INPUT);
+      await tick();
+
+      await service.disconnect();
+      check.settle(ACCESS);
+
+      expect(await push).toBe(false);
+      expect(transport.connected).toBe(false);
+      await expectNoSessionFile();
+    });
+
+    it('loses to a later push that finished first', async () => {
+      await start();
+      const first = deferred();
+      route({ access: () => first.promise });
+      const older = service.connect(INPUT);
+      await tick();
+      route({ access: () => settle({ ...ACCESS, user_id: 8 }) });
+      const stored = nextStore();
+      expect(await service.connect({ access_token: 'a8', refresh_token: 'r8' })).toBe(true);
+      await stored;
+
+      first.settle(ACCESS);
+
+      expect(await older).toBe(false);
+      expect(transport.user?.id).toBe(8);
     });
   });
 
@@ -238,6 +346,15 @@ describe('BackendSessionService with its transport', () => {
       expect(lines[0]).not.toContain('other-backend');
     });
 
+    it('is not used over plain http to another machine, even for the configured backend', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const remote = 'http://remote-backend.example';
+      await writeFile(sessionFile(), JSON.stringify({ ...STORED, base_url: remote }));
+      await start(remote);
+      expect(transport.connected).toBe(false);
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
     it.each([
       ['without a refresh token', JSON.stringify({ ...STORED, refresh_token: '' })],
       ['that is not JSON', '{'],
@@ -248,39 +365,52 @@ describe('BackendSessionService with its transport', () => {
     });
   });
 
-  describe('logout', () => {
+  describe('disconnect', () => {
     it('deletes the stored session', async () => {
       await startLoggedIn();
 
-      await service.logout();
+      await service.disconnect();
 
       expect(transport.connected).toBe(false);
       await expectNoSessionFile();
     });
 
-    it('stays logged in and fails when the file cannot be deleted', async () => {
+    it('succeeds again without a session', async () => {
+      await startLoggedIn();
+
+      await service.disconnect();
+      await service.disconnect();
+
+      expect(transport.connected).toBe(false);
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('stays connected and fails when the file cannot be deleted', async () => {
       await startLoggedIn();
       jest.spyOn(repository, 'store').mockRejectedValue(new Error('EBUSY'));
 
-      await expect(service.logout()).rejects.toThrow('EBUSY');
+      await expect(service.disconnect()).rejects.toThrow('EBUSY');
 
       expect(transport.connected).toBe(true);
     });
   });
 
   describe('epoch', () => {
-    it('changes on a login, a logout and a refused refresh', async () => {
+    it('changes on a first session, another account, a disconnect and a refused refresh', async () => {
       await start();
-      request.mockResolvedValue(LOGIN_ANSWER);
+      let userId = 7;
+      route({ access: () => settle({ ...ACCESS, user_id: userId }) });
       const seen = [transport.epoch];
 
-      await service.login(USER.email, 'pw');
+      await service.connect(INPUT);
       seen.push(transport.epoch);
-      await service.login(USER.email, 'pw');
+      userId = 8;
+      await service.connect({ ...INPUT, access_token: 'a8' });
       seen.push(transport.epoch);
-      await service.logout();
+      await service.disconnect();
       seen.push(transport.epoch);
-      await service.login(USER.email, 'pw');
+      userId = 7;
+      await service.connect(INPUT);
       seen.push(transport.epoch);
       route({ refresh: () => settle(unauthorized()) });
       await transport.get('/brands').catch(() => undefined);
@@ -501,17 +631,14 @@ describe('BackendSessionService with its transport', () => {
     it.each([
       ['answers', RENEWED],
       ['is refused', unauthorized()],
-    ])('retries with a new login made while the refresh ran and %s', async (_case, outcome) => {
+    ])('retries with tokens pushed while the refresh ran and %s', async (_case, outcome) => {
       await startLoggedIn();
       const refresh = deferred();
-      route({
-        login: () => settle({ ...LOGIN_ANSWER, access_token: 'a9' }),
-        refresh: () => refresh.promise,
-      });
+      route({ refresh: () => refresh.promise });
 
       const pending = transport.get('/brands');
       await tick();
-      await service.login(USER.email, 'pw');
+      await service.connect({ ...INPUT, access_token: 'a9' });
       refresh.settle(outcome);
 
       await expect(pending).resolves.toEqual(['a9']);
@@ -538,11 +665,11 @@ describe('BackendSessionService with its transport', () => {
 
       const pending = transport.get('/brands').catch((caught: unknown) => caught);
       await tick();
-      const logout = service.logout();
+      const disconnect = service.disconnect();
       refresh.settle(RENEWED);
       await tick();
       clearing.settle(undefined);
-      await logout;
+      await disconnect;
 
       expect(await pending).toBeInstanceOf(BackendAuthError);
       expect(transport.connected).toBe(false);

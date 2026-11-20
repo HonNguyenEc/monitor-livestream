@@ -96,4 +96,15 @@ describe('BackendSyncStore', () => {
     expect(store.schedulesOf('b1')).toEqual([]);
     expect(store.sessionOf('b1')).toBeNull();
   });
+
+  it('calls the lists current only after a sync of the current login, or without a login', () => {
+    expect(store.listsCurrent).toBe(false);
+    store.markSynced('now');
+    expect(store.listsCurrent).toBe(true);
+
+    session.relogin();
+    expect(store.listsCurrent).toBe(false);
+    session.connected = false;
+    expect(store.listsCurrent).toBe(true);
+  });
 });

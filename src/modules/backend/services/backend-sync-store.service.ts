@@ -22,12 +22,18 @@ export class BackendSyncStore {
   private schedulesByBrand = new Map<string, BackendSchedule[]>();
   private sessions = new Map<string, BackendSessionInfo>();
   private syncStatus: BackendSyncStatus = EMPTY_STATUS;
+  private syncedEpoch: number | null = null;
 
   constructor(private readonly session: BackendLoginState) {}
 
   /** The login the lists belong to: an answer fetched under another epoch is stale. */
   get epoch(): number {
     return this.session.epoch;
+  }
+
+  /** False from a new login until its first sync lands: the lists are empty or still the previous login's. */
+  get listsCurrent(): boolean {
+    return !this.session.connected || this.syncedEpoch === this.session.epoch;
   }
 
   /** Empty without a login, so a login that ended by itself never leaves rows behind. */
@@ -77,6 +83,7 @@ export class BackendSyncStore {
 
   markSynced(at: string): void {
     this.syncStatus = { ...this.syncStatus, syncedAt: at, error: null };
+    this.syncedEpoch = this.session.epoch;
   }
 
   /** The last good lists stay; only the reason is reported. */

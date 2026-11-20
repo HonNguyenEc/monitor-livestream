@@ -5,7 +5,7 @@ import { ErrorMessage } from '../../../common/constants/error-messages.constants
 import { DomainException } from '../../../common/exceptions/domain.exception';
 import { maskEmail, maskUrl } from '../../../common/utils/mask';
 import { AuthenticatedBackendTransport } from '../clients/authenticated-backend.transport';
-import { BackendLoginDto } from '../dtos/backend-login.dto';
+import { BackendSessionDto } from '../dtos/backend-session.dto';
 import { BackendStatusDto } from '../dtos/backend-status.dto';
 import { BackendSessionService } from './backend-session.service';
 import { BackendSyncService } from './backend-sync.service';
@@ -37,16 +37,17 @@ export class BackendConnectionService {
     };
   }
 
-  async login(body: BackendLoginDto): Promise<BackendStatusDto> {
-    await this.session.login(body.email, body.password);
-    // A login to another backend or account must not show the lists of the previous one.
-    this.sync.reset();
-    await this.sync.syncNow();
+  async putSession(body: BackendSessionDto): Promise<BackendStatusDto> {
+    if (await this.session.connect(body)) {
+      // Another account must not show the lists of the previous one.
+      this.sync.reset();
+      await this.sync.syncNow();
+    }
     return this.status();
   }
 
-  async logout(): Promise<BackendStatusDto> {
-    await this.session.logout();
+  async deleteSession(): Promise<BackendStatusDto> {
+    await this.session.disconnect();
     this.sync.reset();
     return this.status();
   }

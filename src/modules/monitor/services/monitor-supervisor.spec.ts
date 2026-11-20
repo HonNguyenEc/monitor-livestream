@@ -24,6 +24,7 @@ describe('MonitorSupervisor', () => {
   let started: string[];
   let supervisor: MonitorSupervisor;
   let control: DetectionControl;
+  let backend: { epoch: number; listsCurrent: boolean };
   let directory: { channels: jest.Mock };
   let detection: { startChannel: jest.Mock; stop: jest.Mock; isActive: jest.Mock };
 
@@ -46,7 +47,13 @@ describe('MonitorSupervisor', () => {
       isActive: jest.fn((key: string) => running.has(key)),
     };
     control = new DetectionControl();
-    supervisor = new MonitorSupervisor(directory as never, detection as never, control);
+    backend = { epoch: 1, listsCurrent: true };
+    supervisor = new MonitorSupervisor(
+      directory as never,
+      detection as never,
+      control,
+      backend as never,
+    );
     supervisor.onModuleInit();
   });
   afterEach(async () => {
@@ -364,6 +371,156 @@ describe('MonitorSupervisor', () => {
 
     expect([...running]).toEqual(['tiktok_z']);
     expect(started).toEqual(['tiktok_a', 'tiktok_z']);
+  });
+
+  describe('a new backend session', () => {
+    const X: Channel = { ...channel('shopee_api_x', Platform.SHOPEE), source: ShopSource.BACKEND };
+    const ALL_SHOPEE: MonitorSelection = { platforms: [Platform.SHOPEE], keys: null };
+
+    beforeEach(() => {
+      channels = [A, SHOPEE, X];
+    });
+
+    it.each([
+      ['every channel of the platform', ALL_SHOPEE],
+      ['a keyed selection', { platforms: [Platform.SHOPEE], keys: new Set([X.key, SHOPEE.key]) }],
+    ])(
+      'starts a listed backend channel again under the new epoch (%s)',
+      async (_case, selection) => {
+        supervisor.begin(selection);
+        await tick(MONITOR_START_STAGGER_MS);
+        expect(started).toEqual([SHOPEE.key, X.key]);
+        running.delete(X.key);
+        backend.epoch += 1;
+
+        await tick(MONITOR_PASS_MS);
+
+        expect(started).toEqual([SHOPEE.key, X.key, X.key]);
+        expect(running.has(X.key)).toBe(true);
+      },
+    );
+
+    it('stops the old job of the channel before it starts the new one', async () => {
+      supervisor.begin(ALL_SHOPEE);
+      await tick(MONITOR_START_STAGGER_MS);
+      backend.epoch += 1;
+
+      await tick(MONITOR_PASS_MS);
+
+      expect(detection.stop).toHaveBeenCalledWith(X.key);
+      expect(started.filter((key) => key === X.key)).toHaveLength(2);
+    });
+
+    it('leaves a channel that left the list stopped, and local channels alone', async () => {
+      supervisor.begin(ALL_SHOPEE);
+      await tick(MONITOR_START_STAGGER_MS);
+      channels = [A, SHOPEE];
+      backend.epoch += 1;
+
+      await tick(MONITOR_PASS_MS);
+
+      expect(running.has(X.key)).toBe(false);
+      expect(started).toEqual([SHOPEE.key, X.key]);
+    });
+
+    describe('a keyed selection', () => {
+      const KEYED: MonitorSelection = {
+        platforms: [Platform.SHOPEE],
+        keys: new Set([X.key, SHOPEE.key]),
+      };
+
+      it('drops a key the new session does not list, and the old account logging in again does not bring it back', async () => {
+        supervisor.begin(KEYED);
+        await tick(MONITOR_START_STAGGER_MS);
+        channels = [A, SHOPEE];
+        backend.epoch += 1;
+        await tick(MONITOR_PASS_MS);
+        expect(supervisor.current?.keys).toEqual(new Set([SHOPEE.key]));
+
+        channels = [A, SHOPEE, X];
+        backend.epoch += 1;
+        await tick(MONITOR_PASS_MS);
+
+        expect(supervisor.current?.keys).toEqual(new Set([SHOPEE.key]));
+        expect(running.has(X.key)).toBe(false);
+      });
+
+      it('keeps a key the new session still lists', async () => {
+        supervisor.begin(KEYED);
+        await tick(MONITOR_START_STAGGER_MS);
+        backend.epoch += 1;
+
+        await tick(MONITOR_PASS_MS);
+
+        expect(supervisor.current?.keys).toEqual(KEYED.keys);
+      });
+
+      it('keeps a key that leaves the list while the session stays the same', async () => {
+        supervisor.begin(KEYED);
+        await tick(MONITOR_START_STAGGER_MS);
+        channels = [A, SHOPEE];
+
+        await tick(MONITOR_PASS_MS);
+
+        expect(supervisor.current?.keys).toEqual(KEYED.keys);
+      });
+
+      it('waits for the first sync of the new session before it drops anything', async () => {
+        supervisor.begin(KEYED);
+        await tick(MONITOR_START_STAGGER_MS);
+        backend.epoch += 1;
+        backend.listsCurrent = false;
+        channels = [A, SHOPEE];
+        await tick(MONITOR_PASS_MS);
+        expect(supervisor.current?.keys).toEqual(KEYED.keys);
+
+        channels = [A, SHOPEE, X];
+        backend.listsCurrent = true;
+        await tick(MONITOR_PASS_MS);
+
+        expect(supervisor.current?.keys).toEqual(KEYED.keys);
+        expect(running.has(X.key)).toBe(true);
+      });
+
+      it('drops a key of the old account that the lists still held before the first sync', async () => {
+        supervisor.begin(KEYED);
+        await tick(MONITOR_START_STAGGER_MS);
+        backend.epoch += 1;
+        backend.listsCurrent = false;
+        await tick(MONITOR_PASS_MS);
+
+        channels = [A, SHOPEE];
+        backend.listsCurrent = true;
+        await tick(MONITOR_PASS_MS);
+
+        expect(supervisor.current?.keys).toEqual(new Set([SHOPEE.key]));
+      });
+    });
+
+    it('skips a pass whose channel list was read across an account switch', async () => {
+      directory.channels.mockImplementationOnce(() => {
+        backend.epoch += 1;
+        return Promise.resolve(channels);
+      });
+
+      supervisor.begin(ALL_SHOPEE);
+      await tick(0);
+      expect(started).toEqual([]);
+      channels = [A, SHOPEE];
+      await tick(MONITOR_PASS_MS);
+
+      expect(started).toEqual([SHOPEE.key]);
+    });
+
+    it('does not start a job again while the epoch stays the same', async () => {
+      supervisor.begin(ALL_SHOPEE);
+      await tick(MONITOR_START_STAGGER_MS);
+      running.delete(X.key);
+
+      await tick(MONITOR_PASS_MS * 3);
+
+      expect(started).toEqual([SHOPEE.key, X.key]);
+    });
   });
 
   it('ending twice, or before any start, is harmless', async () => {

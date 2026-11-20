@@ -27,8 +27,13 @@ export function readTokens(value: unknown): BackendTokens | null {
     : null;
 }
 
-/** The tokens and user of a /auth/login answer, or null without a token pair. */
-export function readLoginAnswer(value: unknown): (BackendTokens & { user: BackendUser }) | null {
-  const tokens = readTokens(value);
-  return tokens && { ...tokens, user: toUser((value as Record<string, unknown>).user) };
+/** The account of a /auth/me/access answer, or null without an integer user_id and a role. */
+export function readAccess(value: unknown): { id: number; role: string } | null {
+  if (!isPlainObject(value)) {
+    return null;
+  }
+  const { user_id, role } = value;
+  return Number.isSafeInteger(user_id) && isFilledString(role)
+    ? { id: user_id as number, role }
+    : null;
 }

@@ -2,6 +2,8 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 
 import { abortableSleep } from '../../../common/concurrency/abortable-sleep';
 import { safeErrorMessage } from '../../../common/utils/safe-error-message';
+import { ShopSource } from '../../../common/enums/shop-source.enum';
+import { BackendSyncStore } from '../../backend';
 import { DetectionService } from '../../detection';
 import { DetectionControl } from '../../detection-state';
 import { Channel, ChannelDirectory } from '../../shops';
@@ -25,6 +27,8 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
   private selection: MonitorSelection | null = null;
   /** Channels this monitor started, or adopted because their job already ran. */
   private started = new Set<string>();
+  /** Backend session epoch the backend jobs in `started` belong to. */
+  private startedEpoch = 0;
   /** Aborted when the monitor stops: ends the chain and the pass in flight. */
   private session: AbortController | null = null;
   /** Aborted to cut the pass in flight short, so a changed selection applies at once. */
@@ -39,6 +43,7 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
     private readonly directory: ChannelDirectory,
     private readonly detection: DetectionService,
     private readonly control: DetectionControl,
+    private readonly backend: BackendSyncStore,
   ) {}
 
   onModuleInit(): void {
@@ -64,6 +69,7 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
     }
     this.session = new AbortController();
     this.started = new Set();
+    this.startedEpoch = this.backend.epoch;
     this.logger.log(MonitorEvent.started);
     this.schedule(this.session, 0);
   }
@@ -137,10 +143,18 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
     started: Set<string>,
   ): Promise<void> {
     try {
+      if (!this.selection) return;
+      const epoch = this.backend.epoch;
+      // Read before the list: a sync landing during the read would vouch for a list fetched before it.
+      const newSession = epoch !== this.startedEpoch && this.backend.listsCurrent;
+      const channels = await this.channels();
+      // A list read across an account switch may still hold the old account's channels; the next pass rereads it.
+      if (!channels || signal.aborted || epoch !== this.backend.epoch) return;
+      if (newSession) this.dropUnlistedKeys(channels);
       const selection = this.selection;
       if (!selection) return;
-      const wanted = await this.wanted(selection);
-      if (!wanted || signal.aborted) return;
+      const wanted = selectChannels(channels, selection);
+      if (newSession) await this.dropStaleBackendJobs(wanted, started);
       const { stop, start } = diffMonitor(wanted.keys(), started);
       for (const key of stop) started.delete(key);
       await Promise.all(stop.map((key) => this.detection.stop(key)));
@@ -157,12 +171,38 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** The channels wanted now, or null when the list cannot be read: the pass is skipped and nothing is stopped. */
-  private async wanted(selection: MonitorSelection): Promise<Map<string, Channel> | null> {
+  /** A new backend session ended the jobs of the old one; forgetting them lets this pass start the channels that are still listed. */
+  private async dropStaleBackendJobs(
+    wanted: Map<string, Channel>,
+    started: Set<string>,
+  ): Promise<void> {
+    this.startedEpoch = this.backend.epoch;
+    const stale = [...wanted.values()].filter(
+      ({ key, source }) => source === ShopSource.BACKEND && started.has(key),
+    );
+    for (const { key } of stale) started.delete(key);
+    await Promise.all(stale.map(({ key }) => this.detection.stop(key)));
+  }
+
+  /** Keys the new session does not list would wait for an account that may never log in again, and keep counting meanwhile. */
+  private dropUnlistedKeys(channels: readonly Channel[]): void {
+    const keys = this.selection?.keys;
+    if (!this.selection || !keys) return;
+    const listed = new Set(channels.map(({ key }) => key));
+    const kept = new Set([...keys].filter((key) => listed.has(key)));
+    if (kept.size === keys.size) return;
+    this.selection = { ...this.selection, keys: kept };
+    this.logger.log(
+      `${MonitorEvent.updated}: ${keys.size - kept.size} unlisted after a backend session change`,
+    );
+  }
+
+  /** Every channel, or null when the list cannot be read: the pass is skipped and nothing is stopped. */
+  private async channels(): Promise<Channel[] | null> {
     try {
-      const wanted = selectChannels(await this.directory.channels(), selection);
+      const channels = await this.directory.channels();
       this.lastError = '';
-      return wanted;
+      return channels;
     } catch (error) {
       const reason = safeErrorMessage(error);
       if (reason !== this.lastError) this.logger.warn(`${MonitorEvent.configError}: ${reason}`);

@@ -72,6 +72,11 @@ export class AuthenticatedBackendTransport implements BackendLoginState {
     this.loginEpoch += 1;
   }
 
+  /** Installs newer tokens of the same account and keeps the epoch, so nothing synced or running restarts. */
+  replace(session: BackendSession): void {
+    this.session = session;
+  }
+
   /** Puts `previous` back unless a login was installed meanwhile. */
   restoreIfEmpty(previous: BackendSession | null): void {
     if (this.session === null && previous !== null) this.adopt(previous);

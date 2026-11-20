@@ -83,7 +83,7 @@ describe('BackendPlayUrlGateway', () => {
     });
 
     await expect(gateway.lookup('b1', '', null, 5000)).rejects.toBe(refused);
-    expect(store.status.error).toBe(ErrorMessage.backendLoginExpired);
+    expect(store.status.error).toBe(ErrorMessage.backendSessionEnded);
   });
 
   it('keeps the status error when a lookup only finds no login', async () => {
