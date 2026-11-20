@@ -225,11 +225,13 @@ These choices are deliberate; everything else in this section is Python behaviou
 
 - FFmpeg or mpv missing is a job in `error` with `reason_code: tool_missing`. In Python a missing FFmpeg makes every grab fail and the job loops on `no_signal`. The tool of the selected detector is checked before every attempt, so a missing one ends the job before any resolve (Python checks mpv once, when the job starts).
 - A job in `error` has `message: null`. Python keeps a Vietnamese text there; here the admin writes the text from `job_state` and `reason_code`, and the service never sends operator prose in `message`: `message` is `null` in every state.
-- An unexpected exception in one attempt is `unknown` / `internal_error` and the job keeps retrying after its normal delay; when it repeats, the wait grows to 30 s, then 60 s, and returns to normal after an attempt that does not fail. In Python the job's thread dies.
+- An unexpected exception in one attempt is `unknown` / `internal_error` and the job keeps retrying after its normal delay; when it repeats, the wait grows to 30 s, then 60 s, and returns to normal after an attempt that does not fail. In Python an exception inside the resolve is caught and the job retries as usual, while one elsewhere ends the job's thread; the 30 s / 60 s backoff is new.
 - A Shopee channel whose cookie failed (`cookie_missing`, `cookie_invalid`, `cookie_store_unreadable`) twice in a row with the same stored cookie stops retrying and waits, checking the stored cookie every 5 s, until it changes; the 2 misses are the ones the live grace rule needs. Python retries every 15 s.
 - Stopping a job forgets its frame: `frame_url` is `null` and `GET /shops/:key/frame` is `404 FRAME_NOT_FOUND` until the next start finds one.
 - A `shops.json` that cannot be read while a job runs is no verdict: the attempt is skipped and tried again after the normal wait, so a live channel does not drift to `unknown`.
 - The monitor starts its jobs with the 2 s pause between starts only, not after the last one, and it follows a rename of a channel its keyed selection names (Monitor).
+- `POST /monitor/start` with `keys: []` monitors no channel; Python answers 400 ("Chưa chọn kênh nào").
+- `POST /backend/sync` answers `200` with `error` set when a read fails; Python answers 502.
 - `live_only` lists only live tiles; Python also lists the others with `visible: false`.
 - `screen` is read once when the service starts; Python reads it on every call. A resolution or taskbar change shows after a restart of the service.
 - A stop waits at most 5 s for the processes of a job to end before it answers (`POST /shops/:key/detection/stop`, `POST /monitor/stop`, a delete or rename); a process still running after that is left to the kill already asked for. Python does not wait.
@@ -320,9 +322,9 @@ The `detector` setting picks how a job tells that a stream shows real frames; a 
 
 As `MpvLayout` and `ContainerWindow` of the Python tool: one desktop window, "Monitor Livestream - mpv", holds every shown mpv as a grid tile.
 
-- A channel gets a tile when its mpv starts with `show_mpv` and `enabled` on (mpv.exe only; mpv.net cannot draw into another window), and loses it when that mpv stops.
-- Tiles are the shown players, live first, then in the order the players started (`live_only` keeps only live ones), placed by the grid rule above on the window's client area with `gap`; a tile past rows x columns is hidden. A minimized window keeps the last client area. `LayoutSnapshot` counts the tiles of running jobs, so its `rows`, `columns` and `visible` can differ from the window while some jobs run hidden. Each tile has a 22 px caption: `●  LIVE   <label>` or `○  chờ live   <label>`.
-- The window is shown only while the detector is mpv, `show_mpv` is on and a tile is visible. It opens at `x`, `y`, `width`, `height`, maximized when width or height is 0, and stays on top with `ontop`.
+- A channel gets a tile when its job starts and loses it when the job ends, as `MpvLayout.join` / `leave` in Python: `○  chờ live` while the job resolves, waits or retries, and the video once its mpv draws into it (mpv.exe only; mpv.net cannot draw into another window and floats). The window opens with the first tile when the detector is mpv and `show_mpv` and `enabled` are on, otherwise with the first shown player.
+- Tiles are the channels whose job runs, live first, then in the order the jobs started (`live_only` keeps only live ones), placed by the grid rule above on the window's client area with `gap`; a tile past rows x columns is hidden. A minimized window keeps the last client area. The window and `LayoutSnapshot` list the same running jobs. Each tile has a 22 px caption: `●  LIVE   <label>` or `○  chờ live   <label>`.
+- The window is shown only while the detector is mpv, `show_mpv` and `enabled` are on and a tile is visible. It opens at `x`, `y`, `width`, `height`, maximized when width or height is 0, and stays on top with `ontop`.
 - A move or resize by the operator is saved to the settings 0.8 s after it settles (all 0 when maximized), and the window is not moved back by the save. A size under 200 x 150 is not saved. Closing the window minimizes it; monitoring goes on.
 - A setting change other than `detector` or `show_mpv` does not restart players: a player started before `enabled` changed keeps its window mode until it restarts (as in Python).
 - The window is a hidden Windows PowerShell process hosting WinForms, tracked with the players and stopped with the service.
@@ -417,3 +419,5 @@ All pages sit under one parent nav item, "Monitor Livestream", and are open to a
 - v1 + grid layout: `screen`, `area`, `rows`, `columns` and `visible` of `LayoutSnapshot` are real, as in the Python tool; `visible` on `GET /wall` follows. Response shapes are unchanged.
 - v1 + bundled tools: the installer ships mpv and FFmpeg beside the executable, and an installed service finds FFmpeg there after the data folder's `tools`. Response shapes are unchanged.
 - v1 + mpv window: shown mpv players draw into tiles of one desktop window that follows the layout settings and saves its own place. Response shapes are unchanged.
+- v1 + stream URL check: a stream URL from the TikTok room API or a backend `play_url` that is not http(s) is never played (it would reach mpv as an option); a backend answer with only such a URL is `no_play_url`. Response shapes are unchanged.
+- v1 + waiting tiles: the mpv window holds a tile for every running job from its start, `○  chờ live` until its mpv draws into it, as in Python; it shows only with `enabled` on. Response shapes are unchanged.

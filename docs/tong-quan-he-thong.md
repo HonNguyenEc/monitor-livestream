@@ -27,7 +27,7 @@ Monitor Livestream giúp operator theo dõi nhiều livestream TikTok và Shopee
 - Operator cài service bằng một **installer per-user** (`LiveQC-Setup-<version>.exe`), tải về qua livestream-backend. Cài không cần quyền admin, service tự chạy khi đăng nhập Windows.
 - Giao diện nằm trong **livestream-admin** (React). Trang admin mở trong trình duyệt và gọi thẳng service ở `http://127.0.0.1:8765`.
 
-Repo này còn chứa công cụ Python cũ (`livestream_qc/`, `web/`, `server.py`...). Đó là bản tham chiếu mà service TypeScript được port từ đó. Bản Python không được đóng gói hay phát hành; nó sẽ bị gỡ ở Phase 7.
+Repo này còn chứa công cụ Python cũ (`livestream_qc/`, `web/`, `server.py`...), bản tham chiếu mà service TypeScript được port từ đó. Bản Python không được đóng gói hay phát hành; nó được gỡ ở nhánh cuối `feature/duypham-ts-remove-python`, chỉ merge sau khi chạy song song.
 
 ---
 
@@ -136,7 +136,7 @@ Code nằm trong [../src/](../src/). Quy ước chung:
 4. Installer ghi giá trị `LiveQC` vào `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, nên service chạy mỗi lần đăng nhập Windows. Đây là tiến trình đăng nhập, **không phải Windows Service**: service chạy ở session 0 không mở được cửa sổ mpv trên desktop.
 5. Khi nâng cấp, installer dừng service của **chính user đó** (`taskkill` lọc theo `USERNAME`), chờ tối đa 5 s cho tiến trình thoát rồi mới thay file. Khi gỡ cài đặt cũng làm như vậy. Thư mục dữ liệu được giữ lại, trừ khi user đồng ý xoá.
 6. Khi chạy, [../src/main.ts](../src/main.ts):
-   - xác định thư mục dữ liệu: bản đóng gói (Node SEA) dùng `%LOCALAPPDATA%iveqcdata`, chạy từ source dùng thư mục gốc repo;
+   - xác định thư mục dữ liệu: bản đóng gói (Node SEA) dùng `%LOCALAPPDATA%\LiveQC\data`, chạy từ source dùng thư mục gốc repo;
    - bản đóng gói chuyển stdout/stderr vào `logs/live-qc.log` (nếu không ghi được thì dùng thư mục temp) và bắt lỗi fatal;
    - đọc `.env` trong thư mục dữ liệu (`QC_PORT`, `ALLOWED_ORIGINS`, `AUTO_LIVES_BACKEND_URL`);
    - dựng app Fastify, gắn hook bảo vệ, Swagger ở `/docs` (bản đóng gói lấy Swagger UI từ thư mục `swagger-ui` cạnh file exe);
@@ -399,7 +399,7 @@ Mỗi trang poll đúng phần mình hiển thị, mặc định 5 s; banner hea
 
 Thư mục dữ liệu do `resolveDataDir()` quyết định:
 
-- Bản cài đặt: `%LOCALAPPDATA%iveqcdata`.
+- Bản cài đặt: `%LOCALAPPDATA%\LiveQC\data`.
 - Chạy từ source: thư mục gốc repo. Ở đây `shops.json` được git theo dõi, các file khác bị git-ignore. Test luôn dùng thư mục tạm qua token `DATA_DIR`, không bao giờ đụng vào `shops.json` thật.
 
 ```
@@ -454,7 +454,7 @@ Lịch sử của bản viết lại TypeScript được sắp thành một chu�
 
 ```bash
 git branch --list "feature/duypham-ts-*"
-git log --format="%h %s" --reverse f84ae25..feature/duypham-ts-grid-desktop-window
+git log --format="%h %s" --reverse f84ae25..feature/duypham-ts-parity-fixes
 ```
 
 Tên phase trong cột thứ hai là tên dùng trong kế hoạch.
@@ -475,6 +475,8 @@ Tên phase trong cột thứ hai là tên dùng trong kế hoạch.
 | `feature/duypham-ts-grid-desktop-window` | Phase 4b: lưới thật | `gridDimensions` theo `dimensions` của Python (giữ cạnh đã đặt, cạnh 0 tự giãn, cả hai 0 thì chọn số cột cho video lớn nhất theo `aspect`). Work area màn hình chính đọc qua PowerShell (DPI-aware, pixel vật lý) một lần khi khởi động. `area` lấy từ settings khi có `width` và `height`. Tile vượt lưới có `visible: false`, `/wall` theo đó. | Đọc một lần để request đọc không bao giờ chạy tiến trình. Fallback 1920 x 1080 như Python. |
 | `feature/duypham-ts-grid-desktop-window` | Phase 5: đóng gói | Script `stage-tools.mjs` tải mpv 0.42.0 (bản chính thức) và FFmpeg n8.1.3 LGPL (BtbN) theo sha256 đã ghim, đặt vào `mpv\`, `tools\` cạnh exe cùng license và `THIRD-PARTY-NOTICES.txt`. `ToolLocator` tìm thêm thư mục `tools` cạnh exe. Installer xoá các thư mục này trước khi cài đè. `npm run package` là lệnh phát hành duy nhất (exe, installer, `latest.json`). | Không thêm header Private Network Access: Chrome đã thay nó bằng quyền Local Network Access. Không kèm yt-dlp. Chưa có bước ký số. |
 | `feature/duypham-ts-grid-desktop-window` | Phase 6: cửa sổ mpv desktop | Module `cluster-window`: cửa sổ WinForms trong PowerShell ẩn (mã C# nhúng trong service, chạy bằng `-EncodedCommand`, nói chuyện qua JSON từng dòng). mpv.exe được hiển thị vẽ vào ô của nó (`--wid`). Lưới, caption `● LIVE` / `○ chờ live`, `live_only`, `gap`, `ontop`, vị trí và kích thước cửa sổ giống Python; cửa sổ chỉ hiện khi detector là mpv, `show_mpv` bật và có ô hiển thị; vị trí operator kéo được lưu lại. Lưới của `GET /settings/layout` tính theo vùng client của cửa sổ khi cửa sổ đang chạy. | Không thêm file exe: dùng .NET Framework có sẵn trên Windows. `show_mpv` vẫn mặc định `false`. |
+| `feature/duypham-ts-parity-fixes` | QC sau parity | Parity trên stream thật (Python cổng 8767, exe cổng 8766, 8 kênh TikTok, Shopee cookie, backend): trạng thái hai bản khớp ở cả detector mpv và FFmpeg; wall, layout, restart rule, kill và orphan sweep đều đạt. Sửa sau QC: chỉ phát URL stream http(s), stop thắng start đang chờ, cửa sổ mpv không nhảy khi đọc settings lỗi, PowerShell và taskkill theo đường dẫn đầy đủ (sweep khớp được helper cửa sổ), installer chỉ dừng mpv/ffmpeg/service. | Cửa sổ mpv giữ ô "○ chờ live" cho mọi job đang chạy từ lúc job bắt đầu, giống Python. |
+| `feature/duypham-ts-remove-python` | Phase 7: gỡ bản Python | Xoá `livestream_qc/`, `server.py`, `qc_probe.py`, `approach_runner.py`, `requirements.txt`, `web/`, `scripts/setup_mpv.*`; README chỉ còn phần service. Trước khi xoá đã đối chiếu offline logic thuần giữa hai bản: `gridDimensions` (7440 trường hợp), `cleanLayoutSettings` (1813), `shopKey` (7) đều khớp. | Chỉ merge nhánh này sau khi đã chạy parity trên stream thật và chạy song song một thời gian. Không merge `dev` vào `master` (việc của chủ dự án). |
 
 Mỗi phase đều đi qua cùng một vòng: implement → lint, tsc, toàn bộ test, build → review nhiều lane + senior QC → sửa đến khi không còn finding MEDIUM trở lên → commit vào nhánh của phase trong chuỗi. Không phase nào merge thẳng vào `dev` hay `master`.
 
@@ -512,11 +514,13 @@ Mọi thứ còn lại trong phần detection đều giống bản Python (`live
 - **Không dùng Tk.** mpv ẩn chạy với `--vo=null --ao=null`, không có cửa sổ. Bản Python nhúng cả mpv ẩn vào một cửa sổ Tk ẩn; bản TypeScript chỉ nhúng mpv được hiển thị, vào cửa sổ WinForms.
 - **Thiếu mpv/FFmpeg** thì job vào `error` / `tool_missing` và dừng, thay vì lặp mãi ở `no_signal`. Công cụ được kiểm tra trước mỗi lần thử.
 - **`message` luôn `null`.** Admin tự viết câu chữ từ `job_state` và `reason_code`. `reason_code` và kết quả `cancelled` không có trong Python.
-- **Exception bất ngờ** không giết job: job ghi `unknown` / `internal_error` rồi thử tiếp với backoff 30 s, 60 s. Trong Python, thread của job sẽ chết.
+- **Exception bất ngờ** không giết job: job ghi `unknown` / `internal_error` rồi thử tiếp với backoff 30 s, 60 s. Trong Python, lỗi trong lúc resolve được bắt và job thử lại bình thường, còn lỗi ở chỗ khác làm thread của job chết; backoff 30 s, 60 s là hành vi mới.
 - **Cookie parking:** lỗi cookie 2 lần thì đợi cookie đổi (kiểm tra mỗi 5 s). Python thử lại mỗi 15 s.
 - **Dừng job thì xoá frame.** Python giữ lại frame.
 - **`shops.json` không đọc được** khi job đang chạy thì bỏ qua lần thử đó, không ghi verdict.
 - **Monitor:** chỉ nghỉ 2 s giữa các lần start (không nghỉ sau lần cuối) và theo kênh khi kênh đổi tên.
+- **`POST /monitor/start` với `keys: []`** theo dõi 0 kênh; Python trả 400 "Chưa chọn kênh nào".
+- **`POST /backend/sync` lỗi** trả `200` kèm `error`; Python trả 502.
 - **`live_only`** chỉ liệt kê tile live (Python liệt kê cả tile khác với `visible: false`).
 - **`screen`** chỉ đọc một lần khi service khởi động; đổi độ phân giải hay thanh taskbar thì phải restart service mới thấy.
 - **Dừng job chờ tối đa 5 s** để tiến trình thoát. Python không chờ.
@@ -531,7 +535,7 @@ Mọi thứ còn lại trong phần detection đều giống bản Python (`live
 
 ## 9. Giới hạn hiện tại và việc tiếp theo
 
-Trạng thái hiện tại: Phase 1 đến 6 đã xong và nằm trên chuỗi nhánh `feature/duypham-ts-*`. Mọi endpoint đều là thật.
+Trạng thái hiện tại: Phase 1 đến 7 đã xong và nằm trên chuỗi nhánh `feature/duypham-ts-*`; parity trên stream thật đã đạt. Mọi endpoint đều là thật. Phần còn lại cần người làm: kiểm tra installer trên máy sạch, chạy song song với bản Python một thời gian, review và mở PR.
 
 **Giới hạn đang có:**
 
@@ -542,12 +546,12 @@ Trạng thái hiện tại: Phase 1 đến 6 đã xong và nằm trên chuỗi n
 - Bản cài không có cách đặt `ALLOWED_ORIGINS` hay `AUTO_LIVES_BACKEND_URL` theo môi trường, ngoài việc tự tạo `.env` trong thư mục dữ liệu.
 - Không giới hạn số job đồng thời (chỉ yt-dlp tối đa 2). Không tự restart khi crash; lựa chọn monitor mất sau khi restart.
 - Quy tắc lint "chỉ import qua `index.ts`" chưa bật, vì `eslint.config.mjs` được hook bảo vệ.
-- Chưa chạy đối chiếu (parity) với bản Python trên stream thật.
+- Parity trên stream thật mới chạy một lần trên máy dev (khoảng 1 giờ, 8 kênh); `live_only` và no_signal có chủ đích chưa thử riêng. Khi máy hoặc mạng quá tải, detector mpv của service rớt khỏi `live` sớm hơn bản Python (IPC không trả lời trong 3 s là mất frame).
 
 **Việc tiếp theo:**
 
 1. **Trước khi phát hành**: kiểm tra trên máy sạch (không console, SmartScreen, Defender), pilot với operator, quyết định có kèm yt-dlp và có ký số không.
-2. **Phase 7**: chạy parity, chạy song song một thời gian, rồi gỡ bản Python và merge `dev` vào `master`.
+2. **Phase 7**: parity trên stream thật đã đạt; chạy song song với bản Python (từ `master`) một thời gian, rồi mới merge `feature/duypham-ts-remove-python` (nhánh cuối của chuỗi) và merge `dev` vào `master`.
 3. Sau migration, các tính năng dự kiến: kiểm tra giỏ hàng, sản phẩm ghim, thanh mức âm thanh. Mỗi tính năng bắt đầu bằng research.
 
 **Quyết định đang chờ chủ dự án:**
@@ -584,5 +588,5 @@ npm run package        # build/installer/LiveQC-Setup-<version>.exe + latest.jso
 - **Swagger:** `http://127.0.0.1:<QC_PORT>/docs`, JSON thô ở `/docs-json`. Request ghi từ Swagger được chấp nhận vì cùng origin.
 - **Đổi shape API:** sửa [contract/live-qc-api.md](contract/live-qc-api.md) trước (hoặc trong cùng commit), rồi sửa DTO, rồi chạy `npm run openapi:export` và commit `docs/openapi/live-qc.json`. Test `test/openapi.e2e-spec.ts` sẽ fail nếu file đã commit khác với tài liệu mà code sinh ra. Bên admin sinh lại type bằng `npm run live-qc:types`.
 - **Test:** unit test nằm cạnh code (`*.spec.ts`), e2e ở [../test/](../test/) (`*.e2e-spec.ts`). Test app thay mọi client gọi ra ngoài, runner, player và FFmpeg bằng fake. Bất kỳ `fetch` nào tới host không phải loopback sẽ làm test fail. Một test persistence của `ChildProcessRegistry` đôi khi flaky khi chạy cả suite dưới tải nặng, nhưng chạy riêng thì pass.
-- **Chạy bản Python tham chiếu:** xem phần "Python feasibility demo" trong [../README.md](../README.md) (`python server.py`).
+- **Chạy bản Python tham chiếu** (cho parity): checkout `master` (`f84ae25`) vào một worktree riêng và làm theo README ở đó, chạy `python server.py` với `QC_PORT=8767` (cổng 8765 có thể đang bị bản service đã cài chiếm); service chạy với `QC_PORT=8766`.
 - **Phát hành installer:** build bằng `npm run package`, sau đó super admin upload lên MinIO theo thứ tự installer rồi `latest.json` (xem 4.10).
