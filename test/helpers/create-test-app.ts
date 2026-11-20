@@ -8,6 +8,9 @@ import { BackendHttpClient } from '../../src/modules/backend/clients/backend-htt
 import { backendConfig, toBackendConfig } from '../../src/modules/backend/config/backend.config';
 import { DEFAULT_BACKEND_URL } from '../../src/modules/backend/constants/backend.constants';
 import { FfmpegFrameGrabber } from '../../src/modules/detection/detectors/ffmpeg-frame-grabber';
+import { FALLBACK_WORK_AREA } from '../../src/modules/layout/constants/layout.constants';
+import { ScreenAreaDto } from '../../src/modules/layout/dtos/screen-area.dto';
+import { WorkAreaProvider } from '../../src/modules/layout/services/work-area.provider';
 import { MPV_IPC_CLIENT_FACTORY } from '../../src/modules/players/services/mpv-ipc-client.factory';
 import { MpvPlayerProvider } from '../../src/modules/players/services/mpv-player.provider';
 import { PlayerLocator } from '../../src/modules/players/services/player-locator.service';
@@ -51,6 +54,8 @@ export interface TestAppOptions {
   frameGrabber?: Pick<FfmpegFrameGrabber, 'grab'> & Partial<Pick<FfmpegFrameGrabber, 'available'>>;
   /** Replaces the child process registry; by default a launch fails and nothing is swept. */
   childProcesses?: Partial<Record<keyof ChildProcessRegistry, unknown>>;
+  /** The screen work area; defaults to the fallback, whatever the developer's screen is. */
+  workArea?: ScreenAreaDto;
 }
 
 export async function createTestApp(options: TestAppOptions = {}): Promise<NestFastifyApplication> {
@@ -75,6 +80,8 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<NestF
     .useValue({ ...fakeFrameGrabber, ...options.frameGrabber })
     .overrideProvider(ChildProcessRegistry)
     .useValue(options.childProcesses ?? fakeChildProcessRegistry)
+    .overrideProvider(WorkAreaProvider)
+    .useValue({ get: () => options.workArea ?? FALLBACK_WORK_AREA })
     .overrideProvider(backendConfig.KEY)
     .useValue(toBackendConfig(options.backendUrl ?? DEFAULT_BACKEND_URL))
     .compile();
