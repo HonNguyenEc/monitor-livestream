@@ -5,19 +5,27 @@ import { BackendRequestError } from '../../src/modules/backend/errors/backend-re
 import { shopKey } from '../../src/modules/shops/utils/shop-identity';
 import { callApi } from './http';
 
-export const ADMIN_LOGIN = { email: 'admin@example.com', password: 'secret' };
+export const ADMIN_SESSION = {
+  access_token: 'access-1',
+  refresh_token: 'refresh-1',
+  email: 'admin@example.com',
+  name: 'Sample Admin',
+};
 export const BRAND_ID = '0123456789abcdef0123456789abcdef';
 export const BRAND_NAME = 'Sample Brand';
 export const BRAND_KEY = shopKey(Platform.SHOPEE, { brand_id: BRAND_ID });
 
-const ADMIN_LOGIN_ANSWER = {
-  access_token: 'access-1',
-  refresh_token: 'refresh-1',
-  token_type: 'bearer',
-  user: { id: 7, role: 'admin', email: ADMIN_LOGIN.email, name: 'Sample Admin', shop_name: '' },
+export const ADMIN_ACCESS = {
+  user_id: 7,
+  role: 'admin',
+  all_brands: false,
+  brand_ids: [],
+  pages: [],
 };
 
 export interface FakeBackendData {
+  /** The /auth/me/access answer, whatever token is sent. */
+  access: unknown;
   brands: unknown;
   board: unknown;
   playUrl: unknown;
@@ -31,6 +39,7 @@ export function fakeBackend(initial: Partial<FakeBackendData> = {}): {
   request: jest.Mock;
 } {
   const data: FakeBackendData = {
+    access: ADMIN_ACCESS,
     brands: [{ id: BRAND_ID, name: BRAND_NAME, is_connect_shopee: true }],
     board: { items: [] },
     playUrl: { session_id: '', is_live: false, play_url: '' },
@@ -41,7 +50,7 @@ export function fakeBackend(initial: Partial<FakeBackendData> = {}): {
     const { pathname } = new URL(url);
     const failure = Object.entries(data.failures).find(([suffix]) => pathname.endsWith(suffix));
     if (failure) throw failure[1];
-    if (pathname.endsWith('/auth/login')) return ADMIN_LOGIN_ANSWER;
+    if (pathname.endsWith('/auth/me/access')) return data.access;
     if (pathname.endsWith('/live-monitor/board')) return data.board;
     if (pathname.endsWith('/play_url')) return data.playUrl;
     if (pathname.endsWith('/brands')) return data.brands;
@@ -50,10 +59,10 @@ export function fakeBackend(initial: Partial<FakeBackendData> = {}): {
   return { data, request };
 }
 
-/** Logs the app in to the fake backend, which also syncs its brands and board. */
+/** Pushes the admin session of the fake backend, which also syncs its brands and board. */
 export async function loginToFakeBackend(app: NestFastifyApplication): Promise<void> {
-  const response = await callApi(app, 'POST', '/backend/login', ADMIN_LOGIN);
+  const response = await callApi(app, 'PUT', '/backend/session', ADMIN_SESSION);
   if (response.statusCode !== 200) {
-    throw new Error(`Fake backend login answered ${response.statusCode}`);
+    throw new Error(`Fake backend session push answered ${response.statusCode}`);
   }
 }

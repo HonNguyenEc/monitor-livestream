@@ -8,7 +8,13 @@ import { LiveStatus } from '../src/common/enums/live-status.enum';
 import { JobState } from '../src/common/enums/job-state.enum';
 import { DetectionStateStore } from '../src/modules/detection-state/services/detection-state.store';
 import { createTestApp } from './helpers/create-test-app';
-import { BRAND_KEY, fakeBackend, loginToFakeBackend } from './helpers/fake-backend';
+import {
+  ADMIN_ACCESS,
+  ADMIN_SESSION,
+  BRAND_KEY,
+  fakeBackend,
+  loginToFakeBackend,
+} from './helpers/fake-backend';
 import { createDataDir, removeDataDir } from './helpers/data-dir';
 import { callApi, expectError, Method } from './helpers/http';
 import { JPEG } from './helpers/frame-grabs';
@@ -23,13 +29,6 @@ const SHOPS_JSON = {
 };
 const BACKEND_SHOP = BRAND_KEY;
 const UNKNOWN_SHOP = 'nope';
-const LOGIN = { email: 'admin@example.com', password: 'secret' };
-const ADMIN_LOGIN_ANSWER = {
-  access_token: 'access-1',
-  refresh_token: 'refresh-1',
-  token_type: 'bearer',
-  user: { id: 7, role: 'admin', email: LOGIN.email, name: 'Sample Admin', shop_name: '' },
-};
 
 const nullableString = (value: unknown): boolean => value === null || typeof value === 'string';
 
@@ -292,21 +291,21 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
     let backendDir: string;
     const backendHttp = { request: jest.fn() };
 
-    // Each test gets its own data folder, because a login writes backend_session.json there.
+    // Each test gets its own data folder, because a session push writes backend_session.json there.
     beforeEach(async () => {
       backendDir = await createDataDir({});
-      backendHttp.request.mockReset().mockResolvedValue(ADMIN_LOGIN_ANSWER);
+      backendHttp.request.mockReset().mockResolvedValue(ADMIN_ACCESS);
       await app.close();
       app = await createTestApp({ dataDir: backendDir, backendHttp });
     });
 
     afterEach(() => removeDataDir(backendDir));
 
-    it('reports disconnected, then connected after login, then disconnected after logout', async () => {
+    it('reports disconnected, then connected after a session push, then disconnected after DELETE', async () => {
       const before = await call('GET', '/backend/status');
-      const login = await call('POST', '/backend/login', LOGIN);
+      const login = await call('PUT', '/backend/session', ADMIN_SESSION);
       const sync = await call('POST', '/backend/sync');
-      const logout = await call('POST', '/backend/logout');
+      const logout = await call('DELETE', '/backend/session');
 
       for (const response of [before, login, sync, logout]) {
         expect(response.statusCode).toBe(200);
@@ -330,38 +329,36 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
     });
 
     it.each([
+      ['a refused token', new BackendRequestError('x', 401), 'BACKEND_SESSION_REJECTED'],
       [
-        'wrong credentials',
-        () => backendHttp.request.mockRejectedValue(new BackendRequestError('x', 401)),
+        'a token of a disabled account',
+        new BackendRequestError('x', 403),
+        'BACKEND_SESSION_REJECTED',
       ],
-      [
-        'an unreachable backend',
-        () => backendHttp.request.mockRejectedValue(new BackendRequestError('x', 0)),
-      ],
-      [
-        'an account that is not an admin',
-        () =>
-          backendHttp.request.mockResolvedValue({
-            ...ADMIN_LOGIN_ANSWER,
-            user: { ...ADMIN_LOGIN_ANSWER.user, role: 'shop' },
-          }),
-      ],
-    ])(
-      'login with %s is 400 BACKEND_LOGIN_FAILED and stays disconnected',
-      async (_case, arrange) => {
-        arrange();
+      ['an unreachable backend', new BackendRequestError('x', 0), 'BACKEND_LOGIN_FAILED'],
+    ])('a session push with %s is 400 and stays disconnected', async (_case, error, code) => {
+      backendHttp.request.mockRejectedValue(error);
 
-        expectError(await call('POST', '/backend/login', LOGIN), 400, 'BACKEND_LOGIN_FAILED');
-        expect((await call('GET', '/backend/status')).json().connected).toBe(false);
-      },
-    );
+      expectError(await call('PUT', '/backend/session', ADMIN_SESSION), 400, code);
+      expect((await call('GET', '/backend/status')).json().connected).toBe(false);
+    });
+
+    it('a session push of a shop account is accepted', async () => {
+      backendHttp.request.mockResolvedValue({ ...ADMIN_ACCESS, role: 'shop' });
+
+      const response = await call('PUT', '/backend/session', ADMIN_SESSION);
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ connected: true, role: 'shop' });
+    });
 
     it.each([
-      ['a malformed email', { email: 'admin', password: 'x' }],
-      ['an empty password', { email: LOGIN.email, password: '' }],
-      ['a missing password', { email: LOGIN.email }],
-    ])('login rejects %s', async (_case, body) => {
-      expectError(await call('POST', '/backend/login', body), 400, 'BAD_REQUEST');
+      ['an empty access token', { ...ADMIN_SESSION, access_token: '' }],
+      ['a missing refresh token', { access_token: 'a' }],
+      ['an email that is not a string', { ...ADMIN_SESSION, email: 42 }],
+      ['an unknown field', { ...ADMIN_SESSION, password: 'x' }],
+    ])('a session push rejects %s', async (_case, body) => {
+      expectError(await call('PUT', '/backend/session', body), 400, 'BAD_REQUEST');
     });
   });
 
