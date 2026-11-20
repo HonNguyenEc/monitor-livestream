@@ -1,5 +1,8 @@
-import { LayoutSettings } from '../../settings';
-import { ASPECT_RATIO_VALUES, TILE_CAPTION_HEIGHT_PX } from '../constants/layout.constants';
+import {
+  ASPECT_RATIO_VALUES,
+  TILE_CAPTION_HEIGHT_PX,
+} from '../constants/layout-settings.constants';
+import { LayoutSettings } from '../models/layout-settings.model';
 
 export interface GridSize {
   rows: number;

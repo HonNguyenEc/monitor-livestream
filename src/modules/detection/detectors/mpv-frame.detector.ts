@@ -9,11 +9,14 @@ import { Detector } from '../../../common/enums/detector.enum';
 import { replaceFileWith } from '../../../common/fs/replace-file-with';
 import { safeErrorMessage } from '../../../common/utils/safe-error-message';
 import { DATA_DIR } from '../../../config/data-dir.module';
+import { ClusterWindowService } from '../../cluster-window';
 import { mpvConfigDirOf } from '../../../config/runtime-artifacts';
 import {
+  isMpvExe,
   MPV_IPC_CLIENT_FACTORY,
   MpvIpcClient,
   MpvIpcClientFactory,
+  MpvPlayer,
   MpvPlayerProvider,
   mpvLaunchArgs,
   mpvPipePath,
@@ -58,6 +61,7 @@ export class MpvFrameDetector implements FrameDetector {
     @Inject(MPV_IPC_CLIENT_FACTORY) private readonly createIpc: MpvIpcClientFactory,
     private readonly settings: LayoutSettingsStore,
     @Inject(DATA_DIR) private readonly dataDir: string,
+    private readonly clusterWindow: ClusterWindowService,
   ) {}
 
   async available(): Promise<boolean> {
@@ -67,7 +71,26 @@ export class MpvFrameDetector implements FrameDetector {
   async run(run: DetectorRun): Promise<DetectorEnd> {
     const mpv = await this.player.get();
     if (!mpv) return DetectorEnd.TOOL_MISSING;
-    const { show_mpv: show } = await this.settings.get();
+    const { show_mpv: show, enabled } = await this.settings.get();
+    const { channel } = run;
+    // mpv.net cannot draw into another window (as in Python); a shown mpv.exe gets a tile.
+    const wid =
+      show && enabled && isMpvExe(mpv.path)
+        ? await this.clusterWindow.videoWid(channel.key, channel.label)
+        : null;
+    try {
+      return await this.launchAndWatch(run, mpv, show, wid);
+    } finally {
+      if (wid !== null) this.clusterWindow.release(channel.key);
+    }
+  }
+
+  private async launchAndWatch(
+    run: DetectorRun,
+    mpv: MpvPlayer,
+    show: boolean,
+    wid: number | null,
+  ): Promise<DetectorEnd> {
     const { channel, signal } = run;
     const configDir = mpvConfigDirOf(this.dataDir, channel.key);
     await mkdir(configDir, { recursive: true });
@@ -77,10 +100,11 @@ export class MpvFrameDetector implements FrameDetector {
       configDir,
       pipePath,
       hidden: !show,
+      wid: wid ?? undefined,
       title: `${MPV_TITLE_PREFIX}${channel.label}`,
       url: run.url,
     });
-    // A job stopped while it looked for the player or read the settings must not start one.
+    // A job stopped while it looked for the player, read the settings or waited for a tile must not start one.
     if (signal.aborted) return DetectorEnd.STOPPED;
     const child = this.launch(mpv.path, args);
     if (!child) return DetectorEnd.PLAYER_FAILED;

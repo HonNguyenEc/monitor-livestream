@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { ClusterWindowModule } from '../cluster-window';
 import { DetectionStateModule } from '../detection-state';
 import { DetectionModule } from '../detection';
 import { SettingsModule } from '../settings';
@@ -9,7 +10,13 @@ import { LayoutService } from './services/layout.service';
 import { WorkAreaProvider } from './services/work-area.provider';
 
 @Module({
-  imports: [ShopsModule, DetectionStateModule, SettingsModule, DetectionModule],
+  imports: [
+    ShopsModule,
+    DetectionStateModule,
+    SettingsModule,
+    DetectionModule,
+    ClusterWindowModule,
+  ],
   controllers: [LayoutController],
   providers: [LayoutService, WorkAreaProvider],
   exports: [LayoutService],

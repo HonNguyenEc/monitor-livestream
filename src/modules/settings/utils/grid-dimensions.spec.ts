@@ -1,5 +1,5 @@
 import { AspectRatio } from '../../../common/enums/aspect-ratio.enum';
-import { LayoutSettings } from '../../settings';
+import { LayoutSettings } from '../models/layout-settings.model';
 import { gridDimensions } from './grid-dimensions';
 
 type GridSettings = Pick<LayoutSettings, 'rows' | 'columns' | 'gap' | 'aspect'>;

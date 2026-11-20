@@ -1,0 +1,168 @@
+// Hosted by Windows PowerShell through Add-Type, so the window needs no extra binary: WinForms and
+// System.Web.Extensions ship with .NET Framework 4 on every supported Windows.
+export const CLUSTER_WINDOW_SOURCE = `
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+public sealed class ClusterWindow : Form {
+  [DllImport("shcore.dll")] static extern int SetProcessDpiAwareness(int value);
+  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+
+  const int CaptionHeight = 22;
+  static readonly Color Back = Color.FromArgb(0x0b, 0x11, 0x1c);
+  static readonly Color CaptionBack = Color.FromArgb(0x17, 0x20, 0x31);
+  static readonly Color LiveText = Color.FromArgb(0x45, 0xd1, 0x9a);
+  static readonly Color IdleText = Color.FromArgb(0x8a, 0x93, 0xa4);
+
+  sealed class Tile { public Panel Frame; public Label Caption; public Panel Video; }
+
+  readonly Dictionary<string, Tile> tiles = new Dictionary<string, Tile>();
+  readonly JavaScriptSerializer json = new JavaScriptSerializer();
+  readonly TextWriter output;
+  readonly System.Windows.Forms.Timer settle = new System.Windows.Forms.Timer();
+  Dictionary<string, object> view;
+  string appliedGeometry;
+
+  ClusterWindow(TextWriter output) {
+    this.output = output;
+    Text = "Monitor Livestream - mpv";
+    BackColor = Back;
+    StartPosition = FormStartPosition.Manual;
+    settle.Interval = 800;
+    settle.Tick += delegate { settle.Stop(); ReportGeometry(); };
+    Resize += delegate {
+      Place();
+      // A minimized window has no client area; the grid keeps the last real one.
+      if (ClientSize.Width > 0 && ClientSize.Height > 0)
+        Send(new Dictionary<string, object> { { "type", "size" }, { "width", ClientSize.Width }, { "height", ClientSize.Height } });
+      settle.Stop(); settle.Start();
+    };
+    Move += delegate { settle.Stop(); settle.Start(); };
+    FormClosing += (s, e) => {
+      if (e.CloseReason != CloseReason.UserClosing) return;
+      e.Cancel = true;
+      WindowState = FormWindowState.Minimized;
+    };
+  }
+
+  void Send(Dictionary<string, object> message) {
+    lock (output) { output.WriteLine(json.Serialize(message)); output.Flush(); }
+  }
+
+  void ReportGeometry() {
+    if (!Visible || WindowState == FormWindowState.Minimized) return;
+    bool max = WindowState == FormWindowState.Maximized;
+    Rectangle b = Bounds;
+    int x = max ? 0 : b.X, y = max ? 0 : b.Y, w = max ? 0 : b.Width, h = max ? 0 : b.Height;
+    // The saved place comes back in the next view; it must not move a window the operator may be dragging again.
+    appliedGeometry = x + "," + y + "," + w + "," + h;
+    Send(new Dictionary<string, object> { { "type", "geometry" }, { "x", x }, { "y", y }, { "width", w }, { "height", h } });
+  }
+
+  Tile Ensure(string key) {
+    Tile tile;
+    if (tiles.TryGetValue(key, out tile)) return tile;
+    tile = new Tile();
+    tile.Frame = new Panel { BackColor = Color.Black, Visible = false };
+    tile.Caption = new Label {
+      Dock = DockStyle.Top, Height = CaptionHeight, BackColor = CaptionBack, ForeColor = IdleText,
+      TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 0, 0),
+      Font = new Font("Segoe UI", 9f), AutoEllipsis = true };
+    tile.Video = new Panel { Dock = DockStyle.Fill, BackColor = Color.Black };
+    tile.Frame.Controls.Add(tile.Video);
+    tile.Frame.Controls.Add(tile.Caption);
+    Controls.Add(tile.Frame);
+    tiles[key] = tile;
+    return tile;
+  }
+
+  void Place() {
+    if (view == null) return;
+    int rows = Convert.ToInt32(view["rows"]), columns = Convert.ToInt32(view["columns"]), gap = Convert.ToInt32(view["gap"]);
+    var seen = new HashSet<string>();
+    int index = 0;
+    foreach (object item in (System.Collections.ArrayList)view["tiles"]) {
+      var t = (Dictionary<string, object>)item;
+      string key = (string)t["key"];
+      seen.Add(key);
+      Tile tile;
+      if (!tiles.TryGetValue(key, out tile)) continue;
+      tile.Caption.Text = (string)t["caption"];
+      tile.Caption.ForeColor = (bool)t["live"] ? LiveText : IdleText;
+      if (!(bool)t["visible"]) { tile.Frame.Visible = false; continue; }
+      int r = index / columns, c = index % columns;
+      index++;
+      int x0 = ClientSize.Width * c / columns, x1 = ClientSize.Width * (c + 1) / columns;
+      int y0 = ClientSize.Height * r / rows, y1 = ClientSize.Height * (r + 1) / rows;
+      tile.Frame.SetBounds(x0 + gap / 2, y0 + gap / 2, Math.Max(0, x1 - x0 - gap), Math.Max(0, y1 - y0 - gap));
+      tile.Frame.Visible = true;
+    }
+    foreach (var pair in tiles) if (!seen.Contains(pair.Key)) pair.Value.Frame.Visible = false;
+  }
+
+  void ApplyGeometry(Dictionary<string, object> v) {
+    string geometry = v["x"] + "," + v["y"] + "," + v["width"] + "," + v["height"];
+    if (geometry == appliedGeometry) return;
+    appliedGeometry = geometry;
+    int w = Convert.ToInt32(v["width"]), h = Convert.ToInt32(v["height"]);
+    if (w > 0 && h > 0) {
+      WindowState = FormWindowState.Normal;
+      SetBounds(Convert.ToInt32(v["x"]), Convert.ToInt32(v["y"]), w, h);
+    } else {
+      WindowState = FormWindowState.Maximized;
+    }
+  }
+
+  void Apply(string line) {
+    var m = json.Deserialize<Dictionary<string, object>>(line);
+    string type = (string)m["type"];
+    if (type == "tile") {
+      Tile tile = Ensure((string)m["key"]);
+      Send(new Dictionary<string, object> { { "type", "wid" }, { "key", m["key"] }, { "wid", tile.Video.Handle.ToInt64() } });
+    } else if (type == "remove") {
+      Tile tile;
+      if (tiles.TryGetValue((string)m["key"], out tile)) { tiles.Remove((string)m["key"]); tile.Frame.Dispose(); }
+    } else if (type == "view") {
+      view = m;
+      TopMost = (bool)m["ontop"];
+      bool show = (bool)m["show"];
+      if (show && !Visible) { appliedGeometry = null; Show(); }
+      if (show) ApplyGeometry(m);
+      if (!show && Visible) Hide();
+      Place();
+    }
+  }
+
+  public static void Run() {
+    // Physical pixels, like the work area query; shcore.dll is missing before Windows 8.1 and refuses a process that already chose.
+    try { if (SetProcessDpiAwareness(2) != 0) SetProcessDPIAware(); } catch (Exception) { SetProcessDPIAware(); }
+    Application.EnableVisualStyles();
+    var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+    var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
+    var window = new ClusterWindow(output);
+    IntPtr created = window.Handle;
+    var reader = new Thread(() => {
+      string line;
+      while ((line = input.ReadLine()) != null) {
+        string current = line;
+        window.BeginInvoke((Action)(() => {
+          try { window.Apply(current); }
+          catch (Exception error) { window.Send(new Dictionary<string, object> { { "type", "error" }, { "message", error.Message } }); }
+        }));
+      }
+      window.BeginInvoke((Action)(() => Application.Exit()));
+    });
+    reader.IsBackground = true;
+    reader.Start();
+    window.Send(new Dictionary<string, object> { { "type", "ready" } });
+    Application.Run();
+  }
+}
+`;

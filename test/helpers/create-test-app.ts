@@ -7,6 +7,7 @@ import { DATA_DIR } from '../../src/config/data-dir.module';
 import { BackendHttpClient } from '../../src/modules/backend/clients/backend-http.client';
 import { backendConfig, toBackendConfig } from '../../src/modules/backend/config/backend.config';
 import { DEFAULT_BACKEND_URL } from '../../src/modules/backend/constants/backend.constants';
+import { ClusterWindowService } from '../../src/modules/cluster-window/services/cluster-window.service';
 import { FfmpegFrameGrabber } from '../../src/modules/detection/detectors/ffmpeg-frame-grabber';
 import { FALLBACK_WORK_AREA } from '../../src/modules/layout/constants/layout.constants';
 import { ScreenAreaDto } from '../../src/modules/layout/dtos/screen-area.dto';
@@ -21,6 +22,7 @@ import { SellerCenterClient } from '../../src/modules/shopee/clients/seller-cent
 import { missingDataDir } from './data-dir';
 import {
   fakeChildProcessRegistry,
+  fakeClusterWindow,
   fakeFrameGrabber,
   fakeMpvIpcFactory,
   fakeMpvPlayerProvider,
@@ -80,6 +82,8 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<NestF
     .useValue({ ...fakeFrameGrabber, ...options.frameGrabber })
     .overrideProvider(ChildProcessRegistry)
     .useValue(options.childProcesses ?? fakeChildProcessRegistry)
+    .overrideProvider(ClusterWindowService)
+    .useValue(fakeClusterWindow)
     .overrideProvider(WorkAreaProvider)
     .useValue({ get: () => options.workArea ?? FALLBACK_WORK_AREA })
     .overrideProvider(backendConfig.KEY)

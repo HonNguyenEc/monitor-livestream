@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
 import { Platform } from '../../../common/enums/platform.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
+import { ClusterWindowService } from '../../cluster-window';
 import { MpvIpcClient, MpvPlayerProvider } from '../../players';
 import { ChildProcessRegistry } from '../../processes';
 import { LayoutSettingsStore } from '../../settings';
@@ -55,6 +56,7 @@ describe('MpvFrameDetector', () => {
   let kill: jest.Mock;
   let forget: jest.Mock;
   let settings: { get: jest.Mock };
+  let clusterWindow: { videoWid: jest.Mock; release: jest.Mock };
   let playerGet: jest.Mock;
   let report: jest.Mocked<DetectorReport>;
   let detector: MpvFrameDetector;
@@ -76,6 +78,7 @@ describe('MpvFrameDetector', () => {
     forget = jest.fn();
     playerGet = jest.fn().mockResolvedValue(PLAYER);
     settings = { get: jest.fn().mockResolvedValue({ show_mpv: false }) };
+    clusterWindow = { videoWid: jest.fn().mockResolvedValue(4242), release: jest.fn() };
     report = { checking: jest.fn(), frame: jest.fn() };
     detector = new MpvFrameDetector(
       { get: playerGet, forget } as unknown as MpvPlayerProvider,
@@ -83,6 +86,7 @@ describe('MpvFrameDetector', () => {
       () => ipc as unknown as MpvIpcClient,
       settings as unknown as LayoutSettingsStore,
       DATA_DIR,
+      clusterWindow as unknown as ClusterWindowService,
     );
   });
   afterEach(() => jest.useRealTimers());
@@ -136,13 +140,54 @@ describe('MpvFrameDetector', () => {
     await ended;
   });
 
-  it('shows a window when show_mpv is on', async () => {
-    settings.get.mockResolvedValue({ show_mpv: true });
+  it('shows its own window when show_mpv is on and the mpv window is off', async () => {
+    settings.get.mockResolvedValue({ show_mpv: true, enabled: false });
     const ended = run();
     await tick(0);
 
     expect(launch.mock.calls[0][1]).toEqual(expect.arrayContaining(['--force-window=yes']));
     expect(launch.mock.calls[0][1]).not.toContain('--vo=null');
+    expect(clusterWindow.videoWid).not.toHaveBeenCalled();
+    controller.abort();
+    await ended;
+  });
+
+  it('draws into its tile of the mpv window, and gives the tile back when the run ends', async () => {
+    settings.get.mockResolvedValue({ show_mpv: true, enabled: true });
+    const ended = run();
+    await tick(0);
+
+    expect(clusterWindow.videoWid).toHaveBeenCalledWith(channel.key, channel.label);
+    expect(launch.mock.calls[0][1]).toEqual(expect.arrayContaining(['--wid=4242']));
+    expect(launch.mock.calls[0][1]).not.toContain('--force-window=yes');
+    expect(clusterWindow.release).not.toHaveBeenCalled();
+    controller.abort();
+    await ended;
+    expect(clusterWindow.release).toHaveBeenCalledWith(channel.key);
+  });
+
+  it('opens its own window when the mpv window gives no tile', async () => {
+    settings.get.mockResolvedValue({ show_mpv: true, enabled: true });
+    clusterWindow.videoWid.mockResolvedValue(null);
+    const ended = run();
+    await tick(0);
+
+    expect(launch.mock.calls[0][1]).toEqual(expect.arrayContaining(['--force-window=yes']));
+    controller.abort();
+    await ended;
+    expect(clusterWindow.release).not.toHaveBeenCalled();
+  });
+
+  it('never asks a tile for mpv.net, which cannot draw into another window', async () => {
+    settings.get.mockResolvedValue({ show_mpv: true, enabled: true });
+    playerGet.mockResolvedValue({
+      path: 'C:\\Tools\\mpvnet.exe',
+      supportsMediaControlsFlag: false,
+    });
+    const ended = run();
+    await tick(0);
+
+    expect(clusterWindow.videoWid).not.toHaveBeenCalled();
     controller.abort();
     await ended;
   });

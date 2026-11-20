@@ -20,7 +20,7 @@ export const DEFAULT_LAYOUT_SETTINGS: Readonly<LayoutSettings> = Object.freeze({
   live_only: false,
   ontop: false,
   detector: Detector.MPV,
-  // Off until the grid window exists: a shown mpv is a free-floating window per channel.
+  // Python defaults to true; operators watch on the browser wall, and a hidden player costs no window.
   show_mpv: false,
 });
 
@@ -33,3 +33,14 @@ export const MIN_WINDOW_WIDTH = 200;
 export const MIN_WINDOW_HEIGHT = 150;
 
 export const PLAIN_NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+/** Width over height of a video of each aspect. */
+export const ASPECT_RATIO_VALUES: Readonly<Record<AspectRatio, number>> = {
+  [AspectRatio.PORTRAIT]: 9 / 16,
+  [AspectRatio.LANDSCAPE]: 16 / 9,
+  [AspectRatio.CLASSIC]: 3 / 4,
+  [AspectRatio.SQUARE]: 1,
+};
+
+/** Px of the channel-name bar above each player in the cluster window. */
+export const TILE_CAPTION_HEIGHT_PX = 22;

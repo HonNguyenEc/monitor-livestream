@@ -1,4 +1,4 @@
-import { ChildProcess } from 'node:child_process';
+import { ChildProcess, StdioOptions } from 'node:child_process';
 import { rename } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
@@ -58,8 +58,8 @@ export class ChildProcessRegistry implements OnModuleDestroy {
   }
 
   /** Starts a hidden child and tracks it until it exits; a child that cannot start is returned untracked. */
-  launch(file: string, args: string[]): ChildProcess {
-    const child = spawnHidden(file, args);
+  launch(file: string, args: string[], stdio?: StdioOptions): ChildProcess {
+    const child = spawnHidden(file, args, stdio);
     const { pid } = child;
     if (pid === undefined) return child;
     this.children.set(pid, { pid, image: basename(file).toLowerCase(), launchedAtMs: Date.now() });

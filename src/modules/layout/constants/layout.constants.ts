@@ -1,16 +1,4 @@
-import { AspectRatio } from '../../../common/enums/aspect-ratio.enum';
 import { ScreenAreaDto } from '../dtos/screen-area.dto';
-
-/** Width over height of a video of each aspect. */
-export const ASPECT_RATIO_VALUES: Readonly<Record<AspectRatio, number>> = {
-  [AspectRatio.PORTRAIT]: 9 / 16,
-  [AspectRatio.LANDSCAPE]: 16 / 9,
-  [AspectRatio.CLASSIC]: 3 / 4,
-  [AspectRatio.SQUARE]: 1,
-};
-
-/** Px of the channel-name bar above each player in the Python cluster window. */
-export const TILE_CAPTION_HEIGHT_PX = 22;
 
 /** What the Python tool answers when it cannot ask Windows. */
 export const FALLBACK_WORK_AREA: Readonly<ScreenAreaDto> = Object.freeze({

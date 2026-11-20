@@ -2,14 +2,14 @@ import { Injectable } from '@nestjs/common';
 
 import { AspectRatio } from '../../../common/enums/aspect-ratio.enum';
 import { Detector } from '../../../common/enums/detector.enum';
+import { ClusterWindowService } from '../../cluster-window';
 import { DetectionService } from '../../detection';
-import { LayoutSettings, LayoutSettingsStore } from '../../settings';
+import { gridDimensions, LayoutSettings, LayoutSettingsStore } from '../../settings';
 import { DetectionStateStore } from '../../detection-state';
 import { Channel, ChannelDirectory } from '../../shops';
 import { LayoutSnapshotDto } from '../dtos/layout-snapshot.dto';
 import { UpdateLayoutDto } from '../dtos/update-layout.dto';
 import { layoutTiles } from '../utils/layout-tiles';
-import { gridDimensions } from '../utils/grid-dimensions';
 import { WorkAreaProvider } from './work-area.provider';
 
 @Injectable()
@@ -20,6 +20,7 @@ export class LayoutService {
     private readonly settingsStore: LayoutSettingsStore,
     private readonly detection: DetectionService,
     private readonly workArea: WorkAreaProvider,
+    private readonly clusterWindow: ClusterWindowService,
   ) {}
 
   async snapshot(): Promise<LayoutSnapshotDto> {
@@ -36,7 +37,9 @@ export class LayoutService {
     const { x, y, width, height } = settings;
     const area = width && height ? { x, y, width, height } : screen;
     const ordered = layoutTiles(channels, this.detectionStore, settings.live_only);
-    const grid = gridDimensions(ordered.length, settings, area.width, area.height);
+    // Python sizes the grid on the mpv window once it has reported its client area.
+    const box = this.clusterWindow.clientSize() ?? area;
+    const grid = gridDimensions(ordered.length, settings, box.width, box.height);
     return {
       settings,
       screen,

@@ -1,4 +1,4 @@
-import { ChildProcess, execFile, ExecFileOptions, spawn } from 'node:child_process';
+import { ChildProcess, execFile, ExecFileOptions, spawn, StdioOptions } from 'node:child_process';
 import { promisify } from 'node:util';
 import { Logger } from '@nestjs/common';
 
@@ -44,8 +44,12 @@ export interface RunResult {
 type OutputStream = 'stdout' | 'stderr';
 
 // The packaged service is a GUI-subsystem process: a console child without windowsHide opens its own console.
-export function spawnHidden(file: string, args: string[]): ChildProcess {
-  const child = spawn(file, args, { stdio: 'ignore', windowsHide: true });
+export function spawnHidden(
+  file: string,
+  args: string[],
+  stdio: StdioOptions = 'ignore',
+): ChildProcess {
+  const child = spawn(file, args, { stdio, windowsHide: true });
   // Without a listener a bad path becomes an uncaught exception that takes the service down.
   child.on('error', (error) => logger.warn(`Cannot run ${file}: ${fsErrorSummary(error)}`));
   return child;

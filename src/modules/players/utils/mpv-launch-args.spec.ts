@@ -45,6 +45,14 @@ describe('mpvLaunchArgs', () => {
     expect(args).not.toContain('--ao=null');
   });
 
+  it('a visible mpv with a tile draws into it instead of opening its own window', () => {
+    const args = mpvLaunchArgs(launch({ hidden: false, wid: 4242 }));
+
+    expect(args).toContain('--wid=4242');
+    expect(args).not.toContain('--force-window=yes');
+    expect(args).not.toContain('--vo=null');
+  });
+
   it('mpv.net runs as its own instance, and hidden it is only muted', () => {
     const args = mpvLaunchArgs(
       launch({

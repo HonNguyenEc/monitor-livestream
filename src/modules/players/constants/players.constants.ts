@@ -52,6 +52,7 @@ export const MPV_MUTE_ARG = '--mute=yes';
 export const MPV_NO_MEDIA_CONTROLS_ARG = '--media-controls=no';
 export const MPV_IPC_SERVER_ARG = '--input-ipc-server=';
 export const MPV_FORCE_WINDOW_ARG = '--force-window=yes';
+export const MPV_WID_ARG = '--wid=';
 export const MPV_KEEP_OPEN_ARG = '--keep-open=no';
 export const MPV_TITLE_ARG = '--title=';
 export const MPV_VERSION_ARG = '--version';
