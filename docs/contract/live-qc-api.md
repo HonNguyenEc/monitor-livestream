@@ -175,6 +175,7 @@ LayoutSettings = { enabled; x; y; width; height /* either 0 = full work area */;
 // A saved value is clamped like the Python tool does: x, y -20000..20000; width, height 0..20000 (either under 200 x 150 resets both to 0);
 // rows, columns 0..12; gap 0..100. A missing file reads as the defaults; a file the service cannot read is never overwritten (LAYOUT_FILE_UNREADABLE).
 // A successful PUT restarts running detection jobs only when `detector` or `show_mpv` changed (as the Python tool does), so they pick up the new detector or window mode.
+// enabled, x, y, width, height and ontop drive the mpv window (see "mpv window" below); a move or resize of that window by the operator is saved here.
 LayoutSnapshot = { settings: LayoutSettings; screen: Area; area: Area; aspects: Aspect[];
                    detectors: Detector[]; rows; columns; tiles: { key; label; live; visible }[] }
 // screen: the primary screen's work area (the screen minus the taskbar) in physical pixels, asked once when the service starts;
@@ -182,6 +183,7 @@ LayoutSnapshot = { settings: LayoutSettings; screen: Area; area: Area; aspects: 
 // area: x, y, width, height of the settings when width and height are both set, otherwise screen.
 // rows, columns: the grid for the tiles. A side set in the settings is kept, a side at 0 grows to fit the tile count;
 //   with both at 0, the column count that shows the biggest video of `aspect` in `area` (gap between cells, a 22 px caption per tile; the fewest columns on a tie).
+//   While the mpv window runs, the grid is sized on its client area instead of `area`, as in Python.
 // visible: false for a tile past rows x columns (tiles are counted in the order listed).
 
 Wall = { settings: { rows; columns; gap; aspect; live_only }; detector: Detector;
@@ -232,7 +234,7 @@ These choices are deliberate; everything else in this section is Python behaviou
 - `screen` is read once when the service starts; Python reads it on every call. A resolution or taskbar change shows after a restart of the service.
 - A stop waits at most 5 s for the processes of a job to end before it answers (`POST /shops/:key/detection/stop`, `POST /monitor/stop`, a delete or rename); a process still running after that is left to the kill already asked for. Python does not wait.
 - After frames are lost or the player exits, the next attempt waits 3 s. Python resolves again at once, so a player window the operator closes would reopen with no pause.
-- `show_mpv` defaults to `false`: with it on, every channel opens its own free-floating window until the desktop grid window exists (Python embedded them in one window).
+- `show_mpv` defaults to `false` (Python `true`): operators watch on the browser wall, and a hidden player costs no window.
 - `reason_code` itself, and the `cancelled` outcome, do not exist in Python.
 
 Wait before the next attempt, by platform (a backend channel counts as `shopee`):
@@ -312,7 +314,18 @@ Other outcomes: a `shopee_cookies.json` that cannot be read (`COOKIES_FILE_UNREA
 The `detector` setting picks how a job tells that a stream shows real frames; a change restarts the running jobs (`PUT /settings/layout`). `mpv` is the default.
 
 - **mpv**: keeps a player on the stream and asks it over its IPC pipe how many video frames it has shown (`estimated-frame-number`). The first frame must come within 20 s (asked once a second; a slow pipe answer does not stretch the window); then every 30 s the count must have grown, or it is a stall. A stall, or a player that exited, records no verdict and the job resolves again. A frame picture is saved with `screenshot-to-file` at the first frame and every 30 s, to a temp file and then renamed. An IPC error or timeout counts as 0 frames. A player that exits is noticed at once (Python: at the next 30 s check): before its first frame that is `no_signal` without waiting out the 20 s, later it is lost frames. While it plays, every 30 s check that finds growth reports live again, which moves `checked_at` and `frame_url` (Python reports live once, at the first frame, and only refreshes the picture after). The service logs why a player ended without a frame (its exit code or the IPC failure).
-- mpv command line: `--config-dir` (a folder per channel under `runtime`), `--no-terminal`, `--input-ipc-server` (a new pipe name per launch), `--keep-open=no`, `--title`, then the URL. With `show_mpv` off the player has no window: `--vo=null --ao=null`, plus `--media-controls=no` when it is the bundled mpv or reports version 0.42 or later (older builds refuse the option). With `show_mpv` on it opens its own window with `--force-window=yes`; placing windows on the wall grid comes with the layout work, so until then they are free-floating. mpv.net is launched with `--process-instance=multi`; it ignores `--vo=null`, so hidden it is muted and still opens its window (as in Python).
+- mpv command line: `--config-dir` (a folder per channel under `runtime`), `--no-terminal`, `--input-ipc-server` (a new pipe name per launch), `--keep-open=no`, `--title`, then the URL. With `show_mpv` off the player has no window: `--vo=null --ao=null`, plus `--media-controls=no` when it is the bundled mpv or reports version 0.42 or later (older builds refuse the option). With `show_mpv` on and `enabled` on, mpv.exe draws into its tile of the mpv window (`--wid`); otherwise, or when that window cannot start, it opens its own window with `--force-window=yes`. mpv.net is launched with `--process-instance=multi`; it ignores `--vo=null`, so hidden it is muted and still opens its window (as in Python).
+
+### mpv window
+
+As `MpvLayout` and `ContainerWindow` of the Python tool: one desktop window, "Monitor Livestream - mpv", holds every shown mpv as a grid tile.
+
+- A channel gets a tile when its mpv starts with `show_mpv` and `enabled` on (mpv.exe only; mpv.net cannot draw into another window), and loses it when that mpv stops.
+- Tiles are the shown players, live first, then in the order the players started (`live_only` keeps only live ones), placed by the grid rule above on the window's client area with `gap`; a tile past rows x columns is hidden. A minimized window keeps the last client area. `LayoutSnapshot` counts the tiles of running jobs, so its `rows`, `columns` and `visible` can differ from the window while some jobs run hidden. Each tile has a 22 px caption: `●  LIVE   <label>` or `○  chờ live   <label>`.
+- The window is shown only while the detector is mpv, `show_mpv` is on and a tile is visible. It opens at `x`, `y`, `width`, `height`, maximized when width or height is 0, and stays on top with `ontop`.
+- A move or resize by the operator is saved to the settings 0.8 s after it settles (all 0 when maximized), and the window is not moved back by the save. A size under 200 x 150 is not saved. Closing the window minimizes it; monitoring goes on.
+- A setting change other than `detector` or `show_mpv` does not restart players: a player started before `enabled` changed keeps its window mode until it restarts (as in Python).
+- The window is a hidden Windows PowerShell process hosting WinForms, tracked with the players and stopped with the service.
 - The player is looked up once and remembered (a missing one is looked for again after 30 s, and after a failed launch). No mpv is `job_state: error` / `tool_missing`; a launch that fails is `error` / `player_failed`. Stopping a job closes its IPC and kills the player with its process tree before the stop answers.
 - **ffmpeg**: grabs a frame every 30 s, no player stays connected.
 
@@ -403,3 +416,4 @@ All pages sit under one parent nav item, "Monitor Livestream", and are open to a
 - v1 + product name: the service is called Monitor Livestream in every text (OpenAPI title and description, logs, installer, docs). Identifiers stay: `product: "live-qc"`, the `LiveQC` data folder, the executable and installer file names, the pipe prefix and the admin routes. Response shapes are unchanged.
 - v1 + grid layout: `screen`, `area`, `rows`, `columns` and `visible` of `LayoutSnapshot` are real, as in the Python tool; `visible` on `GET /wall` follows. Response shapes are unchanged.
 - v1 + bundled tools: the installer ships mpv and FFmpeg beside the executable, and an installed service finds FFmpeg there after the data folder's `tools`. Response shapes are unchanged.
+- v1 + mpv window: shown mpv players draw into tiles of one desktop window that follows the layout settings and saves its own place. Response shapes are unchanged.

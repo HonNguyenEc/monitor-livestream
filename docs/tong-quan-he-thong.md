@@ -102,6 +102,7 @@ Code nằm trong [../src/](../src/). Quy ước chung:
 | [`detection`](../src/modules/detection/) | Job phát hiện live cho từng kênh: `DetectionJobManager`, `DetectionJob`, detector `MpvFrameDetector` và `FfmpegFrameDetector`, quy tắc verdict, cookie parking, `StreamRefresher` (resolve lại cho live wall). Route `detection/start`, `detection/stop`, `frame`. |
 | [`monitor`](../src/modules/monitor/) | `MonitorSupervisor`: giữ đúng một job cho mỗi kênh được chọn (theo nền tảng và danh sách key). Route `/monitor`. |
 | [`settings`](../src/modules/settings/) | Leaf. `LayoutSettingsStore` đọc/ghi `mpv_layout.json` theo định dạng, giá trị mặc định và cách kẹp giá trị của bản Python. |
+| [`cluster-window`](../src/modules/cluster-window/) | Cửa sổ mpv desktop (giống `ContainerWindow` của Python): một cửa sổ WinForms chạy trong PowerShell ẩn, mỗi mpv được hiển thị vẽ vào một ô (`--wid`). `ClusterWindowService` cấp ô, đồng bộ lưới/caption/trạng thái live mỗi giây và lưu vị trí cửa sổ khi operator kéo hoặc đổi kích thước. |
 | [`layout`](../src/modules/layout/) | `GET/PUT /settings/layout`: trả settings, danh sách detector/aspect, work area của màn hình chính (`WorkAreaProvider`, đọc một lần khi service khởi động), kích thước lưới (`gridDimensions`, giống `dimensions` của Python) và các tile; tile vượt quá `rows` x `columns` có `visible: false`. |
 | [`wall`](../src/modules/wall/) | `GET /wall` (tile của các job đang chạy, kèm URL stream gần nhất) và `POST /wall/:key/refresh` (resolve URL mới). |
 
@@ -283,6 +284,7 @@ Vòng lặp của một job ([../src/modules/detection/services/detection-job.ts
 - Chạy mpv với `--config-dir` riêng cho từng kênh trong `runtime/mpv-config/<key>`, `--no-terminal`, `--input-ipc-server` (pipe mới cho mỗi lần chạy: `\\.\pipe\live-qc-<launch id>-<key>`), `--keep-open=no`, `--title`.
 - Khi `show_mpv` tắt (mặc định): `--vo=null --ao=null`, thêm `--media-controls=no` nếu là mpv bundled hoặc mpv từ bản 0.42 trở lên. Không có cửa sổ, không có nút trên taskbar.
 - Qua pipe IPC, hỏi `estimated-frame-number` mỗi giây trong 20 s đầu, sau đó mỗi 30 s, và số này phải tăng. Ảnh frame được chụp bằng `screenshot-to-file` vào file tạm rồi rename thành `runtime/frames/<key>/latest.jpg`.
+- Khi `show_mpv` bật và `enabled` bật: mpv.exe vẽ vào ô của nó trong cửa sổ mpv desktop (`--wid`); nếu không, hoặc cửa sổ không khởi động được, mpv mở cửa sổ riêng (`--force-window=yes`).
 - mpv.net được chạy với `--process-instance=multi`. Nó bỏ qua `--vo=null`, nên khi ẩn nó chỉ bị tắt tiếng và vẫn mở cửa sổ (giống bản Python).
 - `PlayerLocator` tìm theo thứ tự: mpv bundled cạnh exe (chỉ khi chạy bản đóng gói), `PATH`, winget, Program Files, khoá Uninstall trong registry (HKCU, HKLM), scoop, mpv.net. Kết quả được nhớ lại; nếu không thấy thì 30 s sau tìm lại.
 
@@ -369,7 +371,7 @@ sequenceDiagram
 - Field chính: `detector` (`mpv` | `ffmpeg`), `show_mpv` (mặc định `false`), `live_only`, `aspect`, lưới và vị trí cửa sổ.
 - `PUT` chỉ restart các job đang chạy khi `detector` hoặc `show_mpv` thay đổi.
 - Field `null` → `400`. File không đọc được thì `GET` trả giá trị mặc định, còn `PUT` trả `500 LAYOUT_FILE_UNREADABLE` và không ghi đè.
-- Các setting chỉ dùng cho cửa sổ desktop sau này đang bị vô hiệu trên trang admin, kèm gợi ý "phiên bản sau".
+- `enabled`, `x`, `y`, `width`, `height`, `ontop` điều khiển cửa sổ mpv desktop; operator kéo hoặc đổi kích thước cửa sổ thì vị trí mới được lưu lại vào đây.
 
 ### 4.9 Các trang admin
 
@@ -472,6 +474,7 @@ Tên phase trong cột thứ hai là tên dùng trong kế hoạch.
 | `feature/duypham-ts-cleanup` | Tài liệu | File này. | |
 | `feature/duypham-ts-grid-desktop-window` | Phase 4b: lưới thật | `gridDimensions` theo `dimensions` của Python (giữ cạnh đã đặt, cạnh 0 tự giãn, cả hai 0 thì chọn số cột cho video lớn nhất theo `aspect`). Work area màn hình chính đọc qua PowerShell (DPI-aware, pixel vật lý) một lần khi khởi động. `area` lấy từ settings khi có `width` và `height`. Tile vượt lưới có `visible: false`, `/wall` theo đó. | Đọc một lần để request đọc không bao giờ chạy tiến trình. Fallback 1920 x 1080 như Python. |
 | `feature/duypham-ts-grid-desktop-window` | Phase 5: đóng gói | Script `stage-tools.mjs` tải mpv 0.42.0 (bản chính thức) và FFmpeg n8.1.3 LGPL (BtbN) theo sha256 đã ghim, đặt vào `mpv\`, `tools\` cạnh exe cùng license và `THIRD-PARTY-NOTICES.txt`. `ToolLocator` tìm thêm thư mục `tools` cạnh exe. Installer xoá các thư mục này trước khi cài đè. `npm run package` là lệnh phát hành duy nhất (exe, installer, `latest.json`). | Không thêm header Private Network Access: Chrome đã thay nó bằng quyền Local Network Access. Không kèm yt-dlp. Chưa có bước ký số. |
+| `feature/duypham-ts-grid-desktop-window` | Phase 6: cửa sổ mpv desktop | Module `cluster-window`: cửa sổ WinForms trong PowerShell ẩn (mã C# nhúng trong service, chạy bằng `-EncodedCommand`, nói chuyện qua JSON từng dòng). mpv.exe được hiển thị vẽ vào ô của nó (`--wid`). Lưới, caption `● LIVE` / `○ chờ live`, `live_only`, `gap`, `ontop`, vị trí và kích thước cửa sổ giống Python; cửa sổ chỉ hiện khi detector là mpv, `show_mpv` bật và có ô hiển thị; vị trí operator kéo được lưu lại. Lưới của `GET /settings/layout` tính theo vùng client của cửa sổ khi cửa sổ đang chạy. | Không thêm file exe: dùng .NET Framework có sẵn trên Windows. `show_mpv` vẫn mặc định `false`. |
 
 Mỗi phase đều đi qua cùng một vòng: implement → lint, tsc, toàn bộ test, build → review nhiều lane + senior QC → sửa đến khi không còn finding MEDIUM trở lên → commit vào nhánh của phase trong chuỗi. Không phase nào merge thẳng vào `dev` hay `master`.
 
@@ -506,7 +509,7 @@ Các endpoint mà service gọi (`/auth/*`, `/brands`, `/live-monitor/board`, `p
 
 Mọi thứ còn lại trong phần detection đều giống bản Python (`livestream_qc/mpv_retry.py`, `monitor.py`). Các khác biệt dưới đây là cố ý:
 
-- **Không dùng Tk.** mpv chạy ẩn với `--vo=null --ao=null`, không có cửa sổ. Bản Python nhúng mpv vào một cửa sổ Tk ẩn.
+- **Không dùng Tk.** mpv ẩn chạy với `--vo=null --ao=null`, không có cửa sổ. Bản Python nhúng cả mpv ẩn vào một cửa sổ Tk ẩn; bản TypeScript chỉ nhúng mpv được hiển thị, vào cửa sổ WinForms.
 - **Thiếu mpv/FFmpeg** thì job vào `error` / `tool_missing` và dừng, thay vì lặp mãi ở `no_signal`. Công cụ được kiểm tra trước mỗi lần thử.
 - **`message` luôn `null`.** Admin tự viết câu chữ từ `job_state` và `reason_code`. `reason_code` và kết quả `cancelled` không có trong Python.
 - **Exception bất ngờ** không giết job: job ghi `unknown` / `internal_error` rồi thử tiếp với backoff 30 s, 60 s. Trong Python, thread của job sẽ chết.
@@ -518,7 +521,7 @@ Mọi thứ còn lại trong phần detection đều giống bản Python (`live
 - **`screen`** chỉ đọc một lần khi service khởi động; đổi độ phân giải hay thanh taskbar thì phải restart service mới thấy.
 - **Dừng job chờ tối đa 5 s** để tiến trình thoát. Python không chờ.
 - **Chờ 3 s** sau khi mất frame hoặc player thoát; Python resolve lại ngay.
-- **`show_mpv` mặc định `false`.** Bật lên thì mỗi kênh mở một cửa sổ riêng, trôi tự do, cho tới khi có cửa sổ lưới desktop.
+- **`show_mpv` mặc định `false`** (Python là `true`): operator xem trên browser wall, player ẩn không tốn cửa sổ.
 - **mpv detector** phát hiện player thoát ngay lập tức (Python chờ tới lần kiểm tra 30 s kế tiếp), và mỗi lần kiểm tra 30 s thấy frame tăng thì cập nhật `checked_at` và frame.
 - **Không port:** các approach thử nghiệm (browser, direct stream, desktop player), batch probe, HLS preview, dashboard `web/`.
 - **Bảo vệ request:** service có hook Host/Origin; dashboard Python thì không.
@@ -528,14 +531,14 @@ Mọi thứ còn lại trong phần detection đều giống bản Python (`live
 
 ## 9. Giới hạn hiện tại và việc tiếp theo
 
-Trạng thái hiện tại: Phase 1 đến 5 đã xong và nằm trên chuỗi nhánh `feature/duypham-ts-*`. Mọi endpoint đều là thật.
+Trạng thái hiện tại: Phase 1 đến 6 đã xong và nằm trên chuỗi nhánh `feature/duypham-ts-*`. Mọi endpoint đều là thật.
 
 **Giới hạn đang có:**
 
 - `screen` chỉ đọc khi service khởi động.
 - Installer đóng gói sẵn mpv 0.42.0 (`mpv\`) và FFmpeg LGPL (`tools\`) kèm license (`licenses\`), nhưng **không** kèm yt-dlp: TikTok chỉ có fallback yt-dlp khi operator tự đặt `yt-dlp.exe` vào `<data>/tools` hoặc `PATH`.
 - Installer chưa ký số; chưa kiểm tra trên máy sạch (SmartScreen, Defender).
-- `show_mpv: true` mở các cửa sổ mpv rời, chưa xếp lưới.
+- Cửa sổ mpv desktop chạy trong PowerShell ẩn (WinForms qua `Add-Type`), mất khoảng 1 giây để mở lần đầu.
 - Bản cài không có cách đặt `ALLOWED_ORIGINS` hay `AUTO_LIVES_BACKEND_URL` theo môi trường, ngoài việc tự tạo `.env` trong thư mục dữ liệu.
 - Không giới hạn số job đồng thời (chỉ yt-dlp tối đa 2). Không tự restart khi crash; lựa chọn monitor mất sau khi restart.
 - Quy tắc lint "chỉ import qua `index.ts`" chưa bật, vì `eslint.config.mjs` được hook bảo vệ.
@@ -544,9 +547,8 @@ Trạng thái hiện tại: Phase 1 đến 5 đã xong và nằm trên chuỗi n
 **Việc tiếp theo:**
 
 1. **Trước khi phát hành**: kiểm tra trên máy sạch (không console, SmartScreen, Defender), pilot với operator, quyết định có kèm yt-dlp và có ký số không.
-2. **Phase 6**: cửa sổ mpv desktop, gồm một cửa sổ Win32 chứa các tile và mpv `--wid` vào từng tile.
-3. **Phase 7**: chạy parity, chạy song song một thời gian, rồi gỡ bản Python và merge `dev` vào `master`.
-4. Sau migration, các tính năng dự kiến: kiểm tra giỏ hàng, sản phẩm ghim, thanh mức âm thanh. Mỗi tính năng bắt đầu bằng research.
+2. **Phase 7**: chạy parity, chạy song song một thời gian, rồi gỡ bản Python và merge `dev` vào `master`.
+3. Sau migration, các tính năng dự kiến: kiểm tra giỏ hàng, sản phẩm ghim, thanh mức âm thanh. Mỗi tính năng bắt đầu bằng research.
 
 **Quyết định đang chờ chủ dự án:**
 
