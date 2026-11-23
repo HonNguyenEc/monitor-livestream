@@ -174,7 +174,7 @@ export class BackendSyncService implements OnApplicationBootstrap, OnModuleDestr
       `Synced: ${brandCount} Shopee API brands, ${this.store.channels.length} channels, ${schedules} schedules today`,
     );
     await cached;
-    if (channelsFailed) this.fail(channelsFailure.error);
+    if (channelsFailed && epoch === this.store.epoch) this.fail(channelsFailure.error);
   }
 
   /** The channel list, or null after a failure that is left in `failure`; a lost login still throws. */

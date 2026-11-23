@@ -30,6 +30,8 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
   private started = new Set<string>();
   /** Backend session epoch the backend jobs in `started` belong to. */
   private startedEpoch = 0;
+  /** Backend session epoch whose first settled sync has pruned the unlisted keys of the selection. */
+  private prunedEpoch = 0;
   /** Aborted when the monitor stops: ends the chain and the pass in flight. */
   private session: AbortController | null = null;
   /** Aborted to cut the pass in flight short, so a changed selection applies at once. */
@@ -74,6 +76,7 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
     // A stored login that has not synced since this start is a new session: its first sync prunes the restored keys.
     this.startedEpoch =
       restored && !this.backend.listsCurrent ? UNSYNCED_EPOCH : this.backend.epoch;
+    this.prunedEpoch = this.startedEpoch;
     this.logger.log(MonitorEvent.started);
     this.schedule(this.session, 0);
   }
@@ -154,11 +157,16 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
       // Read before the list too: a sync landing during the read must not vouch for an empty list.
       const settled = this.backend.channelsSettled;
       // Read before the list: a sync landing during the read would vouch for a list fetched before it.
-      const newSession = epoch !== this.startedEpoch && this.backend.listsCurrent && settled;
+      const listsCurrent = this.backend.listsCurrent;
+      const newSession = epoch !== this.startedEpoch && listsCurrent;
+      const pruneKeys = epoch !== this.prunedEpoch && listsCurrent && settled;
       const channels = await this.directory.channels();
       // A list read across an account switch may still hold the old account's channels; the next pass rereads it.
       if (signal.aborted || epoch !== this.backend.epoch) return;
-      if (newSession) this.dropUnlistedKeys(channels);
+      if (pruneKeys) {
+        this.prunedEpoch = epoch;
+        this.dropUnlistedKeys(channels);
+      }
       const selection = this.selection;
       if (!selection) return;
       const wanted = selectChannels(channels, selection);

@@ -363,6 +363,26 @@ describe('MonitorSupervisor', () => {
       },
     );
 
+    it('restarts the backend jobs of a new session while the channel read keeps failing, and prunes keys once it succeeds', async () => {
+      supervisor.begin({ platforms: [Platform.SHOPEE], keys: new Set([X.key, SHOPEE.key]) });
+      await tick(MONITOR_START_STAGGER_MS);
+      running.delete(X.key);
+      backend.epoch += 1;
+      backend.channelsSettled = false;
+      channels = [X];
+
+      await tick(MONITOR_PASS_MS);
+
+      expect(started).toEqual([SHOPEE.key, X.key, X.key]);
+      expect(running.has(X.key)).toBe(true);
+      expect(supervisor.current?.keys).toEqual(new Set([X.key, SHOPEE.key]));
+
+      backend.channelsSettled = true;
+      await tick(MONITOR_PASS_MS);
+
+      expect(supervisor.current?.keys).toEqual(new Set([X.key]));
+    });
+
     it('stops the old job of the channel before it starts the new one', async () => {
       supervisor.begin(ALL_SHOPEE);
       await tick(MONITOR_START_STAGGER_MS);
