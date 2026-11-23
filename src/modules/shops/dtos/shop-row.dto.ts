@@ -23,7 +23,7 @@ export class ShopRowDto {
   /** Null until the first frame of this channel is captured; the same rule for local and backend channels. */
   frame_url: string | null;
   cookie_set: boolean;
-  /** Title of the live the running job last resolved; null without one. */
+  /** Title of the live the running job last resolved; null without one, and cleared when the job finds the channel not live. */
   title: string | null;
   @ApiProperty({ enum: LiveKind, enumName: 'LiveKind', nullable: true })
   live_kind: LiveKind | null;

@@ -162,7 +162,7 @@ ShopRow = {
   checked_at: string | null; live_since: string | null;
   frame_url: string | null;   // path from the host root, e.g. /api/v1/shops/<key>/frame?t=<ms>; null until the first frame
   cookie_set: boolean;        // local Shopee shops: a Seller Center cookie is stored
-  title: string | null;       // title of the live the running job last resolved (one line, at most 200 characters); null without a job, before its first resolve, and for a stream found by yt-dlp
+  title: string | null;       // title of the live the running job last resolved (one line, at most 200 characters); null without a job, before its first resolve, for a stream found by yt-dlp, and after the job finds the channel not live (the title is that of the live now)
   live_kind: LiveKind | null; // who hosts the live, see "Live kind"; null when nothing says
   live_kind_by: string | null; // what decided live_kind: `schedule`, the id of the AI title rule, or `title` when no rule matched
 }
@@ -416,7 +416,7 @@ AI title rules (case-insensitive, after trimming and collapsing whitespace); eac
 | `ai-livestream-prefix` | starts with `AI Livestream` (anything may follow, but not a letter or digit glued to it) | `AI Livestream - Lix - 23.11` |
 | `brand-live-date-ai` | `{brand} LIVE_{day}.{month}_AI` | `POSY LIVE_23.11_AI` |
 
-`title` is what the platform returned on the job's last successful resolve (TikTok room API, Seller Center session info, backend `play_url`). A stream found by yt-dlp has no title. Ids of rules in use are never renamed.
+`title` is what the platform returned on the job's last successful resolve (TikTok room API, Seller Center session info, backend `play_url`). A stream found by yt-dlp has no title. The job clears it when an attempt finds the channel not live, so a live that ended keeps no title; a backend channel is still labelled by its on-air schedule. Ids of rules in use are never renamed.
 
 ### Wall tile rule
 

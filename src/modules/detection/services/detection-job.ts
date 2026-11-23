@@ -178,7 +178,7 @@ export class DetectionJob {
     cookie: string | undefined,
   ): Promise<Delay> {
     this.record(observation);
-    this.setState(JobState.RETRYING);
+    this.setState(JobState.RETRYING, { title: null });
     const delay = delayAfter(channel.platform, observation);
     if (!isCookieFailure(observation.reasonCode)) {
       this.cookieMisses = 0;

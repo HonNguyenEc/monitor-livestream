@@ -138,6 +138,24 @@ describe('DetectionJob', () => {
     expect(detect.mock.calls[0][0]).toMatchObject({ url: STREAM, framePath: FRAME_PATH });
   });
 
+  it('clears the title of a live that ended once an attempt finds the channel not live', async () => {
+    const { job, store, resolve, detect } = begin();
+    resolve
+      .mockResolvedValueOnce(resolved([STREAM], 'ok', 'POSY LIVE_23.11_AI'))
+      .mockResolvedValue(NOT_LIVE);
+    detect.mockImplementationOnce(async ({ report }) => {
+      report.frame();
+      return DetectorEnd.LOST_FRAMES;
+    });
+
+    job.start();
+    await advance(0);
+    expect(store.get(tiktok.key).title).toBe('POSY LIVE_23.11_AI');
+    await advance(3 * SECOND);
+
+    expect(store.get(tiktok.key).title).toBeNull();
+  });
+
   it('lost frames record no verdict: the channel stays live and the job resolves again after 3 s', async () => {
     const { job, store, resolve, detect } = begin();
     resolve.mockResolvedValueOnce(resolved([STREAM], 'ok')).mockResolvedValue(NOT_LIVE);

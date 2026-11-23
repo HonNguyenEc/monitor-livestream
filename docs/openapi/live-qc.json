@@ -1426,7 +1426,7 @@
           "title": {
             "type": "string",
             "nullable": true,
-            "description": "Title of the live the running job last resolved; null without one."
+            "description": "Title of the live the running job last resolved; null without one, and cleared when the job finds the channel not live."
           },
           "live_kind_by": {
             "type": "string",
@@ -1778,7 +1778,7 @@
           "title": {
             "type": "string",
             "nullable": true,
-            "description": "Title of the live the running job last resolved; null without one."
+            "description": "Title of the live the running job last resolved; null without one, and cleared when the job finds the channel not live."
           },
           "live_kind_by": {
             "type": "string",
@@ -2210,7 +2210,7 @@
           "title": {
             "type": "string",
             "nullable": true,
-            "description": "Title of the live the job last resolved; null without one."
+            "description": "Title of the live the job last resolved; null without one, and cleared when the job finds the channel not live."
           },
           "live_kind_by": {
             "type": "string",
@@ -2423,7 +2423,7 @@
           "title": {
             "type": "string",
             "nullable": true,
-            "description": "Title of the live the job last resolved; null without one."
+            "description": "Title of the live the job last resolved; null without one, and cleared when the job finds the channel not live."
           },
           "live_kind_by": {
             "type": "string",
