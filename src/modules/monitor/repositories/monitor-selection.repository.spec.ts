@@ -39,13 +39,19 @@ describe('MonitorSelectionRepository', () => {
     ['not JSON', '{oops'],
     ['not an object', '[]'],
     ['no platform', '{"platforms":[],"keys":null}'],
-    ['an unknown platform', '{"platforms":["x"],"keys":null}'],
-    ['keys that are not strings', '{"platforms":["tiktok"],"keys":[1]}'],
+    ['only unknown platforms', '{"platforms":["x"],"keys":null}'],
+    ['keys that are not a list', '{"platforms":["tiktok"],"keys":"a"}'],
     ['keys missing', '{"platforms":["tiktok"]}'],
   ])('loads nothing from a file that is %s, and leaves it as it is', async (_case, text) => {
     await writeFile(path(), text, 'utf8');
 
     expect(await repo.load()).toBeNull();
     expect(await readFile(path(), 'utf8')).toBe(text);
+  });
+
+  it('ignores unknown platforms, empty, duplicate and non-string keys, and keeps the rest', async () => {
+    await writeFile(path(), '{"platforms":["tiktok","x","tiktok"],"keys":["a","a","",1]}', 'utf8');
+
+    expect(await repo.load()).toEqual({ platforms: [Platform.TIKTOK], keys: new Set(['a']) });
   });
 });

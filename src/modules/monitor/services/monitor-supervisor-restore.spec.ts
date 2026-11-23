@@ -22,27 +22,30 @@ describe('MonitorSupervisor persistence', () => {
   let channels: Channel[];
   let backend: { epoch: number; listsCurrent: boolean };
   let saved: MonitorSelection | null;
-  let store: { load: jest.Mock; store: jest.Mock };
+  let store: { load: jest.Mock; store: jest.Mock; flush: jest.Mock };
   let supervisor: MonitorSupervisor;
   let control: DetectionControl;
   let running: Set<string>;
+  let stop: jest.Mock;
 
   beforeEach(async () => {
     jest.useFakeTimers();
     channels = [local];
     running = new Set();
+    stop = jest.fn((key: string) => Promise.resolve(void running.delete(key)));
     backend = { epoch: 0, listsCurrent: true };
     saved = KEYED;
     store = {
       load: jest.fn(() => Promise.resolve(saved)),
       store: jest.fn(() => Promise.resolve()),
+      flush: jest.fn(() => Promise.resolve()),
     };
     control = new DetectionControl();
     supervisor = new MonitorSupervisor(
       { channels: jest.fn(() => Promise.resolve(channels)) } as never,
       {
         startChannel: jest.fn((c: Channel) => Promise.resolve(void running.add(c.key))),
-        stop: jest.fn((key: string) => Promise.resolve(void running.delete(key))),
+        stop,
         isActive: jest.fn((key: string) => running.has(key)),
       } as never,
       control,
@@ -139,5 +142,24 @@ describe('MonitorSupervisor persistence', () => {
     await supervisor.end();
 
     expect(store.store).toHaveBeenCalledWith(null);
+  });
+
+  it('a shutdown waits for pending saves and keeps the file', async () => {
+    await supervisor.end(false);
+
+    expect(store.flush).toHaveBeenCalled();
+    expect(store.store).not.toHaveBeenCalledWith(null);
+  });
+
+  it('a stop clears the saved selection before it waits for the jobs to stop', async () => {
+    const order: string[] = [];
+    store.store.mockImplementation(() => Promise.resolve(void order.push('save')));
+    stop.mockImplementation(() => Promise.resolve(void order.push('stop')));
+    channels = [local];
+    await tick(MONITOR_PASS_MS);
+
+    await supervisor.end();
+
+    expect(order).toEqual(['save', 'stop']);
   });
 });

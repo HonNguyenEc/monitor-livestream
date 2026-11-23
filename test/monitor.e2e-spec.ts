@@ -119,11 +119,6 @@ describe('Monitor Livestream monitor restart (e2e)', () => {
   it('a restart keeps the selection, and a stop before the next one clears it', async () => {
     app = await boot();
     await callApi(app, 'POST', '/monitor/start', { platforms: ['tiktok'], keys: ['tiktok_one'] });
-    await pollUntil(
-      () => readDataFile(dataDir, 'monitor.json').catch(() => ''),
-      (text) => text !== '',
-      WAIT_LIMIT_MS,
-    );
     await app.close();
 
     app = await boot();
