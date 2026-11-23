@@ -11,8 +11,10 @@ import {
   MONITOR_PASS_MS,
   MONITOR_START_STAGGER_MS,
   MonitorEvent,
+  UNSYNCED_EPOCH,
 } from '../constants/monitor.constants';
 import { MonitorSelection } from '../models/monitor-selection.model';
+import { MonitorSelectionRepository } from '../repositories/monitor-selection.repository';
 import { diffMonitor } from '../utils/diff-monitor';
 import { selectChannels } from '../utils/select-channels';
 
@@ -44,10 +46,13 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
     private readonly detection: DetectionService,
     private readonly control: DetectionControl,
     private readonly backend: BackendSyncStore,
+    private readonly store: MonitorSelectionRepository,
   ) {}
 
-  onModuleInit(): void {
+  async onModuleInit(): Promise<void> {
     this.control.onRename((oldKey, newKey) => this.followRename(oldKey, newKey));
+    const saved = await this.store.load();
+    if (saved) this.begin(saved, true);
   }
 
   /** The jobs are left to the detection module, which stops its own on shutdown. */
@@ -60,8 +65,9 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Starts monitoring, or changes what a running monitor watches; the change applies on the next pass, which runs at once. */
-  begin(selection: MonitorSelection): void {
+  begin(selection: MonitorSelection, restored = false): void {
     this.selection = selection;
+    if (!restored) void this.store.store(selection);
     if (this.session) {
       this.logger.log(MonitorEvent.updated);
       this.wake();
@@ -69,7 +75,9 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
     }
     this.session = new AbortController();
     this.started = new Set();
-    this.startedEpoch = this.backend.epoch;
+    // A stored login that has not synced since this start is a new session: its first sync prunes the restored keys.
+    this.startedEpoch =
+      restored && !this.backend.listsCurrent ? UNSYNCED_EPOCH : this.backend.epoch;
     this.logger.log(MonitorEvent.started);
     this.schedule(this.session, 0);
   }
@@ -80,7 +88,11 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
    */
   async end(stopJobs = true): Promise<void> {
     const session = this.session;
-    if (!session) return;
+    if (!session) {
+      // An operator stop also clears a saved selection that could not be restored.
+      if (stopJobs) await this.store.store(null);
+      return;
+    }
     this.session = null;
     this.selection = null;
     session.abort();
@@ -90,6 +102,8 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
     const keys = [...this.started];
     this.started = new Set();
     if (stopJobs) await Promise.all(keys.map((key) => this.detection.stop(key)));
+    // A service shutdown keeps the file, so the next start restores the monitor.
+    if (stopJobs) await this.store.store(null);
     this.logger.log(MonitorEvent.stopped);
   }
 
@@ -100,6 +114,7 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
     moved.delete(oldKey);
     moved.add(newKey);
     this.selection = { ...this.selection, keys: moved };
+    void this.store.store(this.selection);
     this.wake();
   }
 
@@ -192,6 +207,7 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
     const kept = new Set([...keys].filter((key) => listed.has(key)));
     if (kept.size === keys.size) return;
     this.selection = { ...this.selection, keys: kept };
+    void this.store.store(this.selection);
     this.logger.log(
       `${MonitorEvent.updated}: ${keys.size - kept.size} unlisted after a backend session change`,
     );
