@@ -130,6 +130,10 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
     return this.jobs.has(key);
   }
 
+  activeKeys(): string[] {
+    return [...this.jobs.keys()];
+  }
+
   streamUrl(key: string): string | null {
     return this.jobs.get(key)?.streamUrl ?? null;
   }

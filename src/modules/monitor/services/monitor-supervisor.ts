@@ -175,6 +175,7 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
       // A list emptied by another account's push says nothing about what is gone until a sync lands.
       const stop = settled ? diff.stop : [];
       const { start } = diff;
+      stop.push(...this.jobsOutside(settled ? wanted.keys() : selection.keys, stop));
       for (const key of stop) started.delete(key);
       await Promise.all(stop.map((key) => this.detection.stop(key)));
       let pause = false;
@@ -188,6 +189,13 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       this.logger.error(`Monitor pass failed: ${safeErrorMessage(error)}`);
     }
+  }
+
+  /** The monitor owns every job while it runs: running jobs outside `keep` go, standalone ones too. Without a known `keep` (unsettled list, whole platforms) nothing goes. */
+  private jobsOutside(keep: Iterable<string> | null, stopping: readonly string[]): string[] {
+    if (!keep) return [];
+    const kept = new Set(keep);
+    return this.detection.activeKeys().filter((key) => !kept.has(key) && !stopping.includes(key));
   }
 
   /** A new backend session ended the jobs of the old one; forgetting them lets this pass start the channels that are still listed. */

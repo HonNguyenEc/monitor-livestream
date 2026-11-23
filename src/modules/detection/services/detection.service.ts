@@ -42,6 +42,10 @@ export class DetectionService {
     return this.jobs.isActive(key);
   }
 
+  activeKeys(): string[] {
+    return this.jobs.activeKeys();
+  }
+
   /** Stops every running job and starts it again; PUT /settings/layout calls it when the detector or show_mpv changed. */
   restartActive(): Promise<void> {
     return this.jobs.restartActive();

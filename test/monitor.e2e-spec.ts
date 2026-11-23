@@ -73,6 +73,16 @@ describe('Monitor Livestream monitor (e2e)', () => {
       keys: ['tiktok_two'],
     });
   });
+
+  it('stops a standalone job when a monitor update leaves its key out', async () => {
+    await callApi(app, 'POST', '/shops/tiktok_one/detection/start');
+    await until((states) => running(states.tiktok_one));
+
+    await callApi(app, 'POST', '/monitor/start', { platforms: ['tiktok'], keys: ['tiktok_two'] });
+    const states = await until((now) => !running(now.tiktok_one) && running(now.tiktok_two));
+
+    expect(states.tiktok_one).toBe('stopped');
+  });
 });
 
 describe('Monitor Livestream monitor restart (e2e)', () => {

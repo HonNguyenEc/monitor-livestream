@@ -25,7 +25,12 @@ describe('MonitorSupervisor', () => {
   let supervisor: MonitorSupervisor;
   let backend: { epoch: number; listsCurrent: boolean; channelsSettled: boolean };
   let directory: { channels: jest.Mock };
-  let detection: { startChannel: jest.Mock; stop: jest.Mock; isActive: jest.Mock };
+  let detection: {
+    startChannel: jest.Mock;
+    stop: jest.Mock;
+    isActive: jest.Mock;
+    activeKeys: jest.Mock;
+  };
 
   beforeEach(async () => {
     jest.useFakeTimers();
@@ -44,6 +49,7 @@ describe('MonitorSupervisor', () => {
         return Promise.resolve();
       }),
       isActive: jest.fn((key: string) => running.has(key)),
+      activeKeys: jest.fn(() => [...running]),
     };
     backend = { epoch: 1, listsCurrent: true, channelsSettled: true };
     supervisor = new MonitorSupervisor(
@@ -123,12 +129,57 @@ describe('MonitorSupervisor', () => {
     expect(running.size).toBe(0);
   });
 
-  it('leaves a job of a channel outside the selection alone, also when the monitor stops', async () => {
+  it('stops a standalone job outside the selection in the first pass, and keeps a wanted one', async () => {
+    running.add('shopee_a');
+    running.add('tiktok_a');
+
+    supervisor.begin({ platforms: [Platform.TIKTOK], keys: new Set(['tiktok_a']) });
+    await tick(0);
+
+    expect([...running]).toEqual(['tiktok_a']);
+    expect(started).toEqual([]);
+  });
+
+  it('stops a standalone job when the selection is updated without its key', async () => {
+    supervisor.begin(ALL_TIKTOK);
+    await tick(MONITOR_START_STAGGER_MS * 2);
+    running.add('shopee_a');
+
+    supervisor.begin({ platforms: [Platform.TIKTOK], keys: new Set(['tiktok_a']) });
+    await tick(0);
+
+    expect([...running]).toEqual(['tiktok_a']);
+  });
+
+  it('stops no job outside the selection while the list is unsettled and empty', async () => {
+    backend.channelsSettled = false;
+    channels = [];
     running.add('shopee_a');
 
     supervisor.begin(ALL_TIKTOK);
-    await tick(10_000);
+    await tick(MONITOR_PASS_MS);
+
+    expect(running.has('shopee_a')).toBe(true);
+  });
+
+  it('stops a job outside a keyed selection even while the list is unsettled', async () => {
+    backend.channelsSettled = false;
+    channels = [];
+    running.add('shopee_a');
+    running.add('tiktok_a');
+
+    supervisor.begin({ platforms: [Platform.TIKTOK], keys: new Set(['tiktok_a']) });
+    await tick(0);
+
+    expect([...running]).toEqual(['tiktok_a']);
+  });
+
+  it('leaves a job outside the selection alone once the monitor has stopped', async () => {
+    supervisor.begin(ALL_TIKTOK);
+    await tick(MONITOR_START_STAGGER_MS * 2);
     await supervisor.end();
+    running.add('shopee_a');
+    await tick(MONITOR_PASS_MS * 2);
 
     expect(running.has('shopee_a')).toBe(true);
   });

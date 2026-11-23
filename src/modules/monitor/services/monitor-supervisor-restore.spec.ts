@@ -45,6 +45,7 @@ describe('MonitorSupervisor persistence', () => {
         startChannel: jest.fn((c: Channel) => Promise.resolve(void running.add(c.key))),
         stop,
         isActive: jest.fn((key: string) => running.has(key)),
+        activeKeys: jest.fn(() => [...running]),
       } as never,
       backend as never,
       store as never,
@@ -92,7 +93,12 @@ describe('MonitorSupervisor persistence', () => {
     backend = { epoch: 1, listsCurrent: false, channelsSettled: true };
     const waiting = new MonitorSupervisor(
       { channels: jest.fn(() => Promise.resolve(channels)) } as never,
-      { startChannel: jest.fn(), stop: jest.fn(), isActive: jest.fn(() => true) } as never,
+      {
+        startChannel: jest.fn(),
+        stop: jest.fn(),
+        isActive: jest.fn(() => true),
+        activeKeys: jest.fn(() => []),
+      } as never,
       backend as never,
       store as never,
     );
