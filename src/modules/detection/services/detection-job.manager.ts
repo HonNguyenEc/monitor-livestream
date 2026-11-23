@@ -84,7 +84,7 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
     this.store.update(key, { jobState: JobState.RETRYING, status: LiveStatus.CHECKING });
     const job = new DetectionJob(channel, this.context);
     this.jobs.set(key, job);
-    this.clusterWindow.join(key, channel.label);
+    this.clusterWindow.join(key, channel.label, channel.brandId);
     job.start();
     void job.finished.then(() => {
       if (this.jobs.get(key) === job) this.jobs.delete(key);

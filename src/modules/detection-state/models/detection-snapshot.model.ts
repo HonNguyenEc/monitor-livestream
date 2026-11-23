@@ -14,6 +14,8 @@ export interface DetectionSnapshot {
   framePath: string | null;
   /** When that frame was written (ms); versions the frame URL. */
   frameAtMs: number | null;
+  /** Title of the live the job last resolved; null until one is known. */
+  title: string | null;
 }
 
 /** A channel without a job: not checked, stopped. */
@@ -26,6 +28,7 @@ export const IDLE_DETECTION: Readonly<DetectionSnapshot> = Object.freeze({
   liveSince: null,
   framePath: null,
   frameAtMs: null,
+  title: null,
 });
 
 /** A job that is running, including its wait between two attempts (`retrying`); the only ones that hold a wall tile. */

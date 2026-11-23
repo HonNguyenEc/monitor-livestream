@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { BackendModule } from '../backend';
 import { ClusterWindowModule } from '../cluster-window';
 import { DetectionStateModule } from '../detection-state';
 import { DetectionModule } from '../detection';
@@ -16,6 +17,7 @@ import { WorkAreaProvider } from './services/work-area.provider';
     SettingsModule,
     DetectionModule,
     ClusterWindowModule,
+    BackendModule,
   ],
   controllers: [LayoutController],
   providers: [LayoutService, WorkAreaProvider],

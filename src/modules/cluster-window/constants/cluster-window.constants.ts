@@ -1,3 +1,4 @@
+import { LiveKind } from '../../../common/enums/live-kind.enum';
 import { CLUSTER_WINDOW_SOURCE } from './cluster-window.source';
 
 /** How often the window is told the current tiles, live states and settings (only what changed is sent). */
@@ -10,6 +11,11 @@ export const CLUSTER_WINDOW_WID_TIMEOUT_MS = 5_000;
 export const FALLBACK_CLIENT_SIZE = { width: 1920, height: 1080 };
 
 // The Python cluster window's caption texts.
+/** Corner badge of a tile whose live kind is known. */
+export const LIVE_KIND_BADGE: Record<LiveKind, string> = {
+  [LiveKind.AI]: 'AI',
+  [LiveKind.HUMAN]: 'Người',
+};
 export const LIVE_CAPTION_PREFIX = '●  LIVE   ';
 export const WAITING_CAPTION_PREFIX = '○  chờ live   ';
 

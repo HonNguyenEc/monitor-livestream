@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import { AspectRatio } from '../../../common/enums/aspect-ratio.enum';
 import { Detector } from '../../../common/enums/detector.enum';
+import { BackendSyncStore } from '../../backend';
 import { ClusterWindowService } from '../../cluster-window';
 import { DetectionService } from '../../detection';
 import { arrangeTiles, LayoutSettings, LayoutSettingsStore } from '../../settings';
@@ -21,6 +22,7 @@ export class LayoutService {
     private readonly detection: DetectionService,
     private readonly workArea: WorkAreaProvider,
     private readonly clusterWindow: ClusterWindowService,
+    private readonly backend: BackendSyncStore,
   ) {}
 
   async snapshot(): Promise<LayoutSnapshotDto> {
@@ -39,7 +41,7 @@ export class LayoutService {
     // Python sizes the grid on the mpv window once it has reported its client area.
     const box = this.clusterWindow.clientSize() ?? area;
     const { tiles, ...grid } = arrangeTiles(
-      layoutTiles(channels, this.detectionStore),
+      layoutTiles(channels, this.detectionStore, this.backend),
       settings,
       box,
     );

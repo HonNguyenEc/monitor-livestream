@@ -3,10 +3,11 @@ import { Injectable } from '@nestjs/common';
 import { AsyncLock } from '../../../common/concurrency/async-lock';
 import { ErrorCode } from '../../../common/constants/error-codes.constants';
 import { ErrorMessage } from '../../../common/constants/error-messages.constants';
+import { LiveKindVerdict } from '../../../common/live-kind/live-kind';
 import { Platform } from '../../../common/enums/platform.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { DomainException } from '../../../common/exceptions/domain.exception';
-import { ShopField } from '../constants/shop-fields.constants';
+import { BRAND_ID_FIELD, ShopField } from '../constants/shop-fields.constants';
 import { CreateShopDto } from '../dtos/create-shop.dto';
 import { ShopDetailDto } from '../dtos/shop-detail.dto';
 import { ShopListResponseDto } from '../dtos/shop-list-response.dto';
@@ -49,7 +50,10 @@ export class ShopsService {
     ]);
     const shops = this.shopsOf(document);
     return {
-      items: shops.map((shop) => toShopRow(shop, cookies, this.detectionStore.get(shop.key))),
+      items: shops.map((shop) => {
+        const detection = this.detectionStore.get(shop.key);
+        return toShopRow(shop, cookies, detection, this.liveKind(shop, detection.title));
+      }),
     };
   }
 
@@ -64,7 +68,8 @@ export class ShopsService {
     }
     const backend =
       shop.source === ShopSource.BACKEND ? backendDetailParts(this.backendStore, shop) : undefined;
-    return toShopDetail(shop, cookies, this.detectionStore.get(shop.key), backend);
+    const detection = this.detectionStore.get(shop.key);
+    return toShopDetail(shop, cookies, detection, this.liveKind(shop, detection.title), backend);
   }
 
   async create(body: CreateShopDto): Promise<ShopDetailDto> {
@@ -151,7 +156,14 @@ export class ShopsService {
     if (verified && previousUserId !== userId) {
       await this.shopCookies.forgetUnused(previousUserId, document.shops);
     }
-    return toShopDetail(saved, cookies, this.detectionStore.get(saved.key));
+    const detection = this.detectionStore.get(saved.key);
+    return toShopDetail(saved, cookies, detection, this.liveKind(saved, detection.title));
+  }
+
+  private liveKind(shop: StoredShop, title: string | null): LiveKindVerdict {
+    const brandId =
+      shop.source === ShopSource.BACKEND ? String(shop.record[BRAND_ID_FIELD]) : undefined;
+    return this.backendStore.liveKind(brandId, title);
   }
 
   /** Puts `shop` in place of `current`, or appends it, once its key is free. */

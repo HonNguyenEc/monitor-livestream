@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 
+import { LiveKind } from '../../../common/enums/live-kind.enum';
 import { JobState } from '../../../common/enums/job-state.enum';
 import { LiveStatus } from '../../../common/enums/live-status.enum';
 import { Platform } from '../../../common/enums/platform.enum';
@@ -22,4 +23,10 @@ export class ShopRowDto {
   /** Null until the first frame of this channel is captured; the same rule for local and backend channels. */
   frame_url: string | null;
   cookie_set: boolean;
+  /** Title of the live the running job last resolved; null without one. */
+  title: string | null;
+  @ApiProperty({ enum: LiveKind, enumName: 'LiveKind', nullable: true })
+  live_kind: LiveKind | null;
+  /** What decided `live_kind`: `schedule`, the id of the AI title rule, or `title` when no rule matched. */
+  live_kind_by: string | null;
 }

@@ -185,7 +185,7 @@ export class BackendPlayUrlResolver implements PlatformResolver {
     }
     this.logger.log(`Play URL of ${shownId} (${where})`);
     return {
-      result: resolved([answer.playUrl], msgResolved(shownId, answer.title ?? '')),
+      result: resolved([answer.playUrl], msgResolved(shownId, answer.title ?? ''), answer.title),
       ttlMs: liveTtlMs(answer.expiresAt, Date.now()),
     };
   }
@@ -241,6 +241,6 @@ function hasCode(result: ResolveResult, code: ResolveFailureCode): boolean {
 function withCacheNote(result: ResolveResult, seconds: number): ResolveResult {
   const note = msgCached(seconds);
   return result.ok
-    ? resolved(result.urls, result.detail + note)
+    ? { ...result, detail: result.detail + note }
     : failedRaw(result.code, result.detail + note);
 }

@@ -1,3 +1,4 @@
+import { liveTitle } from '../../../common/live-kind/live-kind';
 import { MSG_CANCELLED } from '../constants/resolver.constants';
 import { ResolveFailureCode } from '../enums/resolve-failure-code.enum';
 
@@ -6,6 +7,8 @@ export interface ResolveSuccess {
   /** Playable URLs; the TikTok room path lists FLV before HLS, yt-dlp keeps its own order. */
   urls: string[];
   detail: string;
+  /** The live's title as the platform gave it; null when the source has none (yt-dlp). */
+  title: string | null;
 }
 
 export interface ResolveFailure {
@@ -17,8 +20,8 @@ export interface ResolveFailure {
 
 export type ResolveResult = ResolveSuccess | ResolveFailure;
 
-export function resolved(urls: string[], detail: string): ResolveSuccess {
-  return { ok: true, urls, detail };
+export function resolved(urls: string[], detail: string, title?: unknown): ResolveSuccess {
+  return { ok: true, urls, detail, title: liveTitle(title) };
 }
 
 export function failed(code: ResolveFailureCode, message: string): ResolveFailure {

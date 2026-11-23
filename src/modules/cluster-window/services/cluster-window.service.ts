@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { settleWithin } from '../../../common/concurrency/settle-within';
 import { LiveStatus } from '../../../common/enums/live-status.enum';
 import { safeErrorMessage } from '../../../common/utils/safe-error-message';
+import { BackendSyncStore } from '../../backend';
 import { DetectionStateStore } from '../../detection-state';
 import {
   LayoutSettings,
@@ -31,6 +32,8 @@ interface Size {
 
 interface Tile {
   label: string;
+  /** Backend brand of the channel, for its schedule; undefined for a local channel. */
+  brandId: string | undefined;
   holders: number;
   /** The tile's handle once the window was asked for it; null until then, after the window restarts and after an unanswered ask. */
   wid: Promise<number | null> | null;
@@ -61,16 +64,17 @@ export class ClusterWindowService implements OnModuleDestroy {
     @Inject(CLUSTER_WINDOW_LAUNCHER) private readonly launch: ClusterWindowLauncher,
     private readonly settings: LayoutSettingsStore,
     private readonly detection: DetectionStateStore,
+    private readonly backend: BackendSyncStore,
   ) {}
 
   /** A channel's job started; it gets a tile, and the window opens if the settings show it. Each join needs one `leave`. */
-  join(key: string, label: string): void {
+  join(key: string, label: string, brandId?: string): void {
     const tile = this.joined.get(key);
     if (tile) {
       tile.holders += 1;
       return;
     }
-    this.joined.set(key, { label, holders: 1, wid: null, warned: false });
+    this.joined.set(key, { label, brandId, holders: 1, wid: null, warned: false });
     void this.open();
   }
 
@@ -224,11 +228,11 @@ export class ClusterWindowService implements OnModuleDestroy {
       if (!settings || this.window !== window) return;
       // A waiting channel needs its tile in the window too, before any mpv draws into it.
       for (const [key, tile] of this.joined) tile.wid ??= this.ask(window, key, tile);
-      const joined = [...this.joined].map(([key, { label }]) => ({
-        key,
-        label,
-        live: this.detection.get(key).status === LiveStatus.LIVE,
-      }));
+      const joined = [...this.joined].map(([key, { label, brandId }]) => {
+        const { status, title } = this.detection.get(key);
+        const { kind } = this.backend.liveKind(brandId, title);
+        return { key, label, live: status === LiveStatus.LIVE, kind };
+      });
       const view = clusterView(joined, settings, this.size ?? fallbackSize(settings));
       const text = JSON.stringify(view);
       if (text === this.lastView) return;

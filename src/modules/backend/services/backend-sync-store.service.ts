@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
+import { liveKind, LiveKindVerdict } from '../../../common/live-kind/live-kind';
 import { BackendBrand } from '../models/backend-brand.model';
 import { BackendLoginState } from '../models/backend-login-state.model';
 import { BackendSchedule } from '../models/backend-schedule.model';
@@ -65,6 +66,11 @@ export class BackendSyncStore {
     const rows = this.onAirSchedules(brandId, nowMs);
     const liveId = this.sessionOf(brandId)?.scheduleId;
     return rows.find((row) => row.scheduleId === liveId) ?? rows[0] ?? null;
+  }
+
+  /** AI or human for a live with this title; `brandId` is the backend brand of the channel, if it is one. */
+  liveKind(brandId: string | undefined, title: string | null): LiveKindVerdict {
+    return liveKind(brandId !== undefined && this.onAirSchedule(brandId) !== null, title);
   }
 
   setBrands(brands: BackendBrand[]): void {

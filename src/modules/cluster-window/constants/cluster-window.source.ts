@@ -20,8 +20,10 @@ public sealed class ClusterWindow : Form {
   static readonly Color CaptionBack = Color.FromArgb(0x17, 0x20, 0x31);
   static readonly Color LiveText = Color.FromArgb(0x45, 0xd1, 0x9a);
   static readonly Color IdleText = Color.FromArgb(0x8a, 0x93, 0xa4);
+  static readonly Color AiBadge = Color.FromArgb(0x7c, 0x5c, 0xff);
+  static readonly Color HumanBadge = Color.FromArgb(0x1f, 0x8a, 0xc0);
 
-  sealed class Tile { public Panel Frame; public Label Caption; public Panel Video; }
+  sealed class Tile { public Panel Frame; public Label Caption; public Label Badge; public Panel Video; }
 
   readonly Dictionary<string, Tile> tiles = new Dictionary<string, Tile>();
   readonly JavaScriptSerializer json = new JavaScriptSerializer();
@@ -78,6 +80,11 @@ public sealed class ClusterWindow : Form {
       Dock = DockStyle.Top, Height = CaptionHeight, BackColor = CaptionBack, ForeColor = IdleText,
       TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 0, 0),
       Font = new Font("Segoe UI", 9f), AutoEllipsis = true };
+    // Inside the caption strip: a control over the video panel is not painted above mpv's own child window.
+    tile.Badge = new Label {
+      Dock = DockStyle.Right, Width = 52, ForeColor = Color.White, Visible = false,
+      TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 8f, FontStyle.Bold) };
+    tile.Caption.Controls.Add(tile.Badge);
     tile.Video = new Panel { Dock = DockStyle.Fill, BackColor = Color.Black };
     tile.Frame.Controls.Add(tile.Video);
     tile.Frame.Controls.Add(tile.Caption);
@@ -99,6 +106,10 @@ public sealed class ClusterWindow : Form {
       if (!tiles.TryGetValue(key, out tile)) continue;
       tile.Caption.Text = (string)t["caption"];
       tile.Caption.ForeColor = (bool)t["live"] ? LiveText : IdleText;
+      string badge = (string)t["badge"];
+      tile.Badge.Text = badge;
+      tile.Badge.BackColor = (bool)t["badge_ai"] ? AiBadge : HumanBadge;
+      tile.Badge.Visible = badge.Length > 0;
       if (!(bool)t["visible"]) { tile.Frame.Visible = false; continue; }
       int r = index / columns, c = index % columns;
       index++;

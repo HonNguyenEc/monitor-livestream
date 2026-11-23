@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { POWERSHELL_EXE } from '../../common/process/process.constants';
+import { BackendModule } from '../backend';
 import { DetectionStateModule } from '../detection-state';
 import { ChildProcessRegistry, ProcessesModule } from '../processes';
 import { SettingsModule } from '../settings';
@@ -9,7 +10,7 @@ import { CLUSTER_WINDOW_LAUNCHER, clusterWindowProcess } from './services/cluste
 import { ClusterWindowService } from './services/cluster-window.service';
 
 @Module({
-  imports: [ProcessesModule, SettingsModule, DetectionStateModule],
+  imports: [ProcessesModule, SettingsModule, DetectionStateModule, BackendModule],
   providers: [
     ClusterWindowService,
     {

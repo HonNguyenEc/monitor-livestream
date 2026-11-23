@@ -4,6 +4,10 @@ export interface ClusterTile {
   caption: string;
   live: boolean;
   visible: boolean;
+  /** Text of the corner badge; empty hides it. */
+  badge: string;
+  /** Picks the badge colour. */
+  badge_ai: boolean;
 }
 
 /** Everything the window shows; sent whole, the window applies geometry only when it changed. */

@@ -38,7 +38,7 @@ const ENDED = null;
 type Delay = number | typeof ENDED;
 
 type ResolveStep =
-  | { kind: 'url'; url: string }
+  | { kind: 'url'; url: string; title: string | null }
   | { kind: 'miss'; observation: Observation; cookie?: string }
   | { kind: 'cancelled' };
 
@@ -142,6 +142,7 @@ export class DetectionJob {
     if (step.kind === 'miss') return this.afterMiss(channel, step.observation, step.cookie);
     this.cookieMisses = 0;
     this.streamUrl = step.url;
+    this.write({ title: step.title });
     return this.detect(channel, step.url, detector);
   }
 
@@ -162,7 +163,9 @@ export class DetectionJob {
     const result = await this.ctx.resolver.resolve({ ...request, signal: this.signal });
     if (result.ok) {
       const [url] = result.urls;
-      return url ? { kind: 'url', url } : miss(LiveStatus.UNKNOWN, ReasonCode.NO_STREAM_URL);
+      return url
+        ? { kind: 'url', url, title: result.title }
+        : miss(LiveStatus.UNKNOWN, ReasonCode.NO_STREAM_URL);
     }
     const verdict = failureVerdict(result);
     if (!verdict) return { kind: 'cancelled' };

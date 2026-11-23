@@ -1,12 +1,18 @@
 import { Detector } from '../../../common/enums/detector.enum';
+import { LiveKind } from '../../../common/enums/live-kind.enum';
 import { arrangeTiles, LayoutSettings } from '../../settings';
-import { LIVE_CAPTION_PREFIX, WAITING_CAPTION_PREFIX } from '../constants/cluster-window.constants';
+import {
+  LIVE_CAPTION_PREFIX,
+  LIVE_KIND_BADGE,
+  WAITING_CAPTION_PREFIX,
+} from '../constants/cluster-window.constants';
 import { ClusterView } from '../models/cluster-window-messages';
 
 export interface JoinedTile {
   key: string;
   label: string;
   live: boolean;
+  kind: LiveKind | null;
 }
 
 /** Shown mpv players draw into the window: the mpv detector, `show_mpv` and the grid window all on. */
@@ -34,6 +40,8 @@ export function clusterView(
     caption: `${t.live ? LIVE_CAPTION_PREFIX : WAITING_CAPTION_PREFIX}${t.label}`,
     live: t.live,
     visible: t.visible,
+    badge: t.kind ? LIVE_KIND_BADGE[t.kind] : '',
+    badge_ai: t.kind === LiveKind.AI,
   }));
   const { x, y, width, height, gap, ontop } = settings;
   return {
