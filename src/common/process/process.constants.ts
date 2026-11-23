@@ -32,3 +32,13 @@ export const processQueryArgs = (pids: readonly number[]): string[] => [
 /** Folder of the data directory that holds tools the installer or the operator drops in; searched before PATH. */
 export const TOOLS_FOLDER = 'tools';
 export const WINDOWS_EXE_SUFFIX = '.exe';
+
+export const SUPERVISOR_LOG_CONTEXT = 'Supervisor';
+/** Set in the worker's environment; the packaged exe without it runs as the supervisor. */
+export const WORKER_ENV_VAR = 'LIVE_QC_WORKER';
+export const WORKER_ENV_VALUE = '1';
+export const WORKER_RESTART_DELAY_MS = 5_000;
+/** More crashes than this inside the window and the supervisor gives up. */
+export const MAX_CRASHES = 5;
+export const CRASH_WINDOW_MS = 10 * 60_000;
+export const SUPERVISED_SIGNALS: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGBREAK'];

@@ -30,6 +30,9 @@ export const LOG_FILE_LOG_CONTEXT = 'LogFile';
 export const MAX_LOG_BYTES = 5 * 1024 * 1024;
 export const LOG_ROTATION_RETRY_MS = 60_000;
 export const FATAL_EXIT_CODE = 1;
+/** The port is taken by another instance; the supervisor must not restart the worker for it. */
+export const PORT_IN_USE_EXIT_CODE = 78;
+export const PORT_IN_USE_ERROR_CODE = 'EADDRINUSE';
 export const FATAL_LOG_CONTEXT = 'Fatal';
 export const UNCAUGHT_EXCEPTION_MESSAGE = 'Uncaught exception';
 export const UNHANDLED_REJECTION_MESSAGE = 'Unhandled promise rejection';

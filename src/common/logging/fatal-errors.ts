@@ -7,9 +7,13 @@ import {
   UNHANDLED_REJECTION_MESSAGE,
 } from '../constants/app.constants';
 
-export function logFatalAndExit(message: string, error: unknown): never {
+export function logFatalAndExit(
+  message: string,
+  error: unknown,
+  exitCode = FATAL_EXIT_CODE,
+): never {
   Logger.error(message, error instanceof Error ? error.stack : String(error), FATAL_LOG_CONTEXT);
-  process.exit(FATAL_EXIT_CODE);
+  process.exit(exitCode);
 }
 
 // Node's own fatal-error printer writes to the native stderr handle, bypassing the

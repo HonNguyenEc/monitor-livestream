@@ -41,8 +41,9 @@ export function spawnHidden(
   file: string,
   args: string[],
   stdio: StdioOptions = 'ignore',
+  env?: NodeJS.ProcessEnv,
 ): ChildProcess {
-  const child = spawn(file, args, { stdio, windowsHide: true });
+  const child = spawn(file, args, { stdio, windowsHide: true, env });
   // Without a listener a bad path becomes an uncaught exception that takes the service down.
   child.on('error', (error) => logger.warn(`Cannot run ${file}: ${fsErrorSummary(error)}`));
   return child;
