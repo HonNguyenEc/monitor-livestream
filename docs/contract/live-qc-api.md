@@ -322,7 +322,7 @@ The wait after an attempt depends on what it found. After an `offline` verdict o
 | 5th | 120 s | 300 s |
 | 6th and later | 300 s | 300 s |
 
-Other outcomes keep their delay: another failed resolve 5 s (TikTok) or 15 s (Shopee), `no_signal` 3 s, an unexpected exception as under Unlike the Python tool.
+Other outcomes keep their delay: another failed resolve 5 s (TikTok) or 15 s (Shopee), `no_signal` 3 s, an unexpected exception waits as described in "Unlike the Python tool" below.
 
 - The count goes back to zero when the channel is observed `live`, while the channel's brand has an on-air schedule (the same signal as the live kind; the wait is then always the 1st delay), and when the job restarts. A failed resolve that is not `offline` neither advances nor resets it.
 - A long wait is slept in chunks of the 1st delay and ends early when the brand goes on air or the job stops, so a schedule that starts is not missed.

@@ -104,7 +104,7 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
     const job = this.jobs.get(key);
     if (job) {
       this.jobs.delete(key);
-      this.store.update(key, { jobState: JobState.STOPPING });
+      this.store.update(key, { jobState: JobState.STOPPING, nextCheckAt: null });
       job.stop();
       const ended = this.waitForEnd(job, key)
         .then(() => this.store.delete(key))

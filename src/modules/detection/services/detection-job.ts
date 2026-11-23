@@ -141,6 +141,7 @@ export class DetectionJob {
 
   /** One pass of the loop, never a rejection. An aborted attempt is handled first and records no verdict; any other error is an `internal_error` verdict. */
   private async attemptOnce(): Promise<Delay> {
+    this.offlineWait = false;
     try {
       const delay = await this.attempt();
       this.internalErrors = 0;
@@ -155,7 +156,6 @@ export class DetectionJob {
     const channel = await this.liveChannel();
     if (!channel) return this.endGone();
     this.brandId = channel.scheduleBrandId;
-    this.offlineWait = false;
     const detector = pickDetector(this.ctx.detectors, (await this.ctx.settings.get()).detector);
     if (!(await detector.available())) return this.fail(ReasonCode.TOOL_MISSING);
     this.attempts += 1;
@@ -228,8 +228,9 @@ export class DetectionJob {
 
   /** Inside an on-air window the wait stays at the base delay and the count restarts. */
   private waitOffline(platform: Platform, observation: Observation): number {
-    const delay = delayAfter(platform, observation, this.brandOnAir() ? 0 : this.offlineMisses);
-    this.offlineMisses = this.brandOnAir() ? 0 : this.offlineMisses + 1;
+    const onAir = this.brandOnAir();
+    const delay = delayAfter(platform, observation, onAir ? 0 : this.offlineMisses);
+    this.offlineMisses = onAir ? 0 : this.offlineMisses + 1;
     this.offlineWait = true;
     this.setState(JobState.WAITING, {
       title: null,

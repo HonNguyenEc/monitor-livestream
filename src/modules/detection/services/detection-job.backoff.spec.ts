@@ -142,6 +142,26 @@ describe('DetectionJob offline back-off', () => {
     expect(store.get(tiktok.key)).toMatchObject({ jobState: JobState.ERROR, nextCheckAt: null });
   });
 
+  it('does not slice an internal-error wait as an offline wait', async () => {
+    const brandChannel = { ...tiktok, scheduleBrandId: BRAND };
+    const { job, resolve, channel, onAirBrands } = begin(brandChannel);
+    resolve.mockResolvedValue(NOT_LIVE);
+    channel
+      .mockResolvedValueOnce(brandChannel)
+      .mockRejectedValueOnce(new Error('x'))
+      .mockRejectedValueOnce(new Error('x'))
+      .mockResolvedValue(brandChannel);
+
+    job.start();
+    await advance(25 * SECOND);
+    expect(channel).toHaveBeenCalledTimes(3);
+    onAirBrands.add(BRAND);
+    await advance(21 * SECOND);
+    expect(channel).toHaveBeenCalledTimes(3);
+    await advance(9 * SECOND);
+    expect(channel).toHaveBeenCalledTimes(4);
+  });
+
   it('does not count other failed resolves as offline misses', async () => {
     const { job, resolve } = begin(shopee);
     resolve
