@@ -89,8 +89,9 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
   async end(stopJobs = true): Promise<void> {
     const session = this.session;
     if (!session) {
+      if (!stopJobs) return this.store.flush();
       // An operator stop also clears a saved selection that could not be restored.
-      if (stopJobs) await this.store.store(null);
+      await this.store.store(null);
       return;
     }
     this.session = null;
@@ -101,9 +102,14 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
     this.timer = null;
     const keys = [...this.started];
     this.started = new Set();
-    if (stopJobs) await Promise.all(keys.map((key) => this.detection.stop(key)));
-    // A service shutdown keeps the file, so the next start restores the monitor.
-    if (stopJobs) await this.store.store(null);
+    // Cleared before the jobs stop, so a slow or failing stop cannot leave a monitor that comes back.
+    if (stopJobs) {
+      await this.store.store(null);
+      await Promise.all(keys.map((key) => this.detection.stop(key)));
+    } else {
+      // A service shutdown keeps the file, so the next start restores the monitor.
+      await this.store.flush();
+    }
     this.logger.log(MonitorEvent.stopped);
   }
 

@@ -5,7 +5,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AsyncLock } from '../../../common/concurrency/async-lock';
 import { Platform } from '../../../common/enums/platform.enum';
 import { fsErrorSummary } from '../../../common/fs/fs-error';
-import { readJsonObject, writeJsonFileAtomic } from '../../../common/fs/json-file';
+import { readJsonObject, retryWhileBusy, writeJsonFileAtomic } from '../../../common/fs/json-file';
 import { DATA_DIR } from '../../../config/data-dir.module';
 import { MONITOR_FILE, MONITOR_FILE_INDENT } from '../constants/monitor.constants';
 import { MonitorSelection } from '../models/monitor-selection.model';
@@ -31,19 +31,25 @@ export class MonitorSelectionRepository {
       const parsed = await readJsonObject(this.path);
       if (!parsed) return null;
       const { platforms, keys } = parsed;
-      if (
-        !Array.isArray(platforms) ||
-        platforms.length === 0 ||
-        !platforms.every(isPlatform) ||
-        !(keys === null || (Array.isArray(keys) && keys.every((key) => typeof key === 'string')))
-      ) {
+      if (!Array.isArray(platforms) || !(keys === null || Array.isArray(keys))) {
         throw new TypeError(`${MONITOR_FILE} holds no monitor selection`);
       }
-      return { platforms, keys: keys && new Set(keys as string[]) };
+      const known = [...new Set(platforms.filter(isPlatform))];
+      const kept = keys && new Set(keys.filter((key) => typeof key === 'string' && key !== ''));
+      if (known.length === 0) throw new TypeError(`${MONITOR_FILE} names no known platform`);
+      if (known.length < platforms.length || (keys && kept && kept.size < keys.length)) {
+        this.logger.warn(`${MONITOR_FILE} held unknown or invalid entries; they were ignored`);
+      }
+      return { platforms: known, keys: kept };
     } catch (error) {
       this.logger.warn(`Cannot restore the monitor from ${MONITOR_FILE}: ${fsErrorSummary(error)}`);
       return null;
     }
+  }
+
+  /** Resolves once every save requested so far has finished. */
+  flush(): Promise<void> {
+    return this.lock.run(() => Promise.resolve());
   }
 
   /** Saves the selection, or deletes the file for null; a failure is only logged, the monitor runs on from memory. */
@@ -56,7 +62,7 @@ export class MonitorSelectionRepository {
       .run(() =>
         value
           ? writeJsonFileAtomic(this.path, value, MONITOR_FILE_INDENT)
-          : rm(this.path, { force: true }),
+          : retryWhileBusy(() => rm(this.path, { force: true })),
       )
       .catch((error: unknown) =>
         this.logger.warn(`Cannot update ${MONITOR_FILE}: ${fsErrorSummary(error)}`),
