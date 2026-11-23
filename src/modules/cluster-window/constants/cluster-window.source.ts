@@ -82,7 +82,7 @@ public sealed class ClusterWindow : Form {
       Font = new Font("Segoe UI", 9f), AutoEllipsis = true };
     // Inside the caption strip: a control over the video panel is not painted above mpv's own child window.
     tile.Badge = new Label {
-      Dock = DockStyle.Right, Width = 52, ForeColor = Color.White, Visible = false,
+      Dock = DockStyle.Right, AutoSize = true, Padding = new Padding(8, 0, 8, 0), ForeColor = Color.White, Visible = false,
       TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 8f, FontStyle.Bold) };
     tile.Caption.Controls.Add(tile.Badge);
     tile.Video = new Panel { Dock = DockStyle.Fill, BackColor = Color.Black };
@@ -110,6 +110,7 @@ public sealed class ClusterWindow : Form {
       tile.Badge.Text = badge;
       tile.Badge.BackColor = (bool)t["badge_ai"] ? AiBadge : HumanBadge;
       tile.Badge.Visible = badge.Length > 0;
+      tile.Caption.Padding = new Padding(8, 0, tile.Badge.Visible ? tile.Badge.PreferredSize.Width : 0, 0);
       if (!(bool)t["visible"]) { tile.Frame.Visible = false; continue; }
       int r = index / columns, c = index % columns;
       index++;
