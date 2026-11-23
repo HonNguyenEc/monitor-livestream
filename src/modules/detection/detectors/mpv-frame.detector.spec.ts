@@ -9,7 +9,11 @@ import { MpvIpcClient, MpvPlayerProvider } from '../../players';
 import { ChildProcessRegistry } from '../../processes';
 import { LayoutSettingsStore } from '../../settings';
 import { Channel } from '../../shops';
-import { IMAGE_CHECK_MS, PLAYING_CHECK_MS } from '../constants/detection.constants';
+import {
+  IMAGE_CHECK_MS,
+  PLAYING_CHECK_MS,
+  PLAYING_CHECK_RETRY_MS,
+} from '../constants/detection.constants';
 import { DetectorEnd, DetectorReport, DetectorRun } from './frame-detector.interface';
 import { MpvFrameDetector } from './mpv-frame.detector';
 
@@ -323,17 +327,70 @@ describe('MpvFrameDetector', () => {
     expect(kill).not.toHaveBeenCalled();
   });
 
-  it('counts IPC trouble while playing as no frames: the stall ends the run, and the cause is logged', async () => {
+  it('three unanswered playing checks in a row are lost_frames, and the cause is logged', async () => {
     const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
     frames.mockResolvedValueOnce(100).mockRejectedValue(new Error('mpv did not answer'));
+    const ended = run();
+    await tick(1_000);
+
+    await tick(PLAYING_CHECK_MS + 2 * PLAYING_CHECK_RETRY_MS);
+
+    expect(await ended).toBe(DetectorEnd.LOST_FRAMES);
+    expect(frames).toHaveBeenCalledTimes(4);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('mpv did not answer'));
+    log.mockRestore();
+  });
+
+  it('stays live when one playing check times out and the retry sees growth, and says so once', async () => {
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+    frames
+      .mockResolvedValueOnce(100)
+      .mockRejectedValueOnce(new Error('mpv did not answer'))
+      .mockResolvedValue(900);
+    const ended = run();
+    await tick(1_000);
+
+    await tick(PLAYING_CHECK_MS + PLAYING_CHECK_RETRY_MS);
+
+    expect(report.frame).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('answered after 1 retries'));
+    controller.abort();
+    expect(await ended).toBe(DetectorEnd.STOPPED);
+    log.mockRestore();
+  });
+
+  it('a count that answered without growth is lost_frames at once, with no retry', async () => {
+    frames.mockResolvedValue(100);
     const ended = run();
     await tick(1_000);
 
     await tick(PLAYING_CHECK_MS);
 
     expect(await ended).toBe(DetectorEnd.LOST_FRAMES);
-    expect(log).toHaveBeenCalledWith(expect.stringContaining('mpv did not answer'));
-    log.mockRestore();
+    expect(frames).toHaveBeenCalledTimes(2);
+  });
+
+  it('a player that exits during a retry wait ends the run at once', async () => {
+    frames.mockResolvedValueOnce(100).mockRejectedValue(new Error('mpv did not answer'));
+    const ended = run();
+    await tick(1_000);
+    await tick(PLAYING_CHECK_MS + 1_000);
+
+    child.exit();
+
+    expect(await ended).toBe(DetectorEnd.LOST_FRAMES);
+    expect(frames).toHaveBeenCalledTimes(2);
+  });
+
+  it('a stop during a retry wait is stopped', async () => {
+    frames.mockResolvedValueOnce(100).mockRejectedValue(new Error('mpv did not answer'));
+    const ended = run();
+    await tick(1_000);
+    await tick(PLAYING_CHECK_MS + 1_000);
+
+    controller.abort();
+
+    expect(await ended).toBe(DetectorEnd.STOPPED);
   });
 
   it('does not blame a stall on an IPC failure that a later answer cleared', async () => {

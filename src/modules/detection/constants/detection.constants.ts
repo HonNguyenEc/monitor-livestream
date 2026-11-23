@@ -10,6 +10,9 @@ export const FRAME_CONTENT_TYPE = 'image/jpeg';
 export const IMAGE_CHECK_MS = 20 * MS_PER_SECOND;
 /** Frames of a playing stream are checked again this often. */
 export const PLAYING_CHECK_MS = 30 * MS_PER_SECOND;
+/** A playing check whose IPC request failed is asked again this many times, this far apart, before it counts as a stall. */
+export const PLAYING_CHECK_RETRIES = 2;
+export const PLAYING_CHECK_RETRY_MS = 5 * MS_PER_SECOND;
 /** The first frame is asked for once a second, as Python does. */
 export const FIRST_FRAME_POLL_MS = MS_PER_SECOND;
 export const MPV_TITLE_PREFIX = 'Livestream ';
