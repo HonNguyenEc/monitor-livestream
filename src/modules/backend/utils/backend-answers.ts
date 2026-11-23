@@ -149,9 +149,12 @@ export function readSessionCart(answer: unknown): SessionCartAnswer {
     throw new BackendAnswerError(MSG_SESSION_CART);
   }
   const count = answer.cart_count;
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
+    throw new BackendAnswerError(MSG_SESSION_CART);
+  }
   return {
     isLive: answer.is_live === true,
-    cartCount: typeof count === 'number' && Number.isSafeInteger(count) && count > 0 ? count : 0,
+    cartCount: count,
     pinnedItemId: idText(answer.pinned_item_id) || null,
     pinnedItemName: nullableText(answer.pinned_item_name),
     missingItemIds: idList(answer.missing_item_ids),

@@ -139,6 +139,23 @@ describe('DetectionJob', () => {
       expect(manual.cart.track).not.toHaveBeenCalled();
     });
 
+    it('does not track a write that lands after the login changed', async () => {
+      const rigged = begin(cartChannel);
+      rigged.resolve.mockResolvedValue(resolved([STREAM], 'ok', 'T', 'session-123'));
+      rigged.detect.mockImplementation(async ({ report, signal }) => {
+        rigged.epoch.value += 1;
+        report.frame();
+        await new Promise((done) => signal.addEventListener('abort', done));
+        return DetectorEnd.STOPPED;
+      });
+
+      rigged.job.start();
+      await advance(0);
+
+      expect(rigged.cart.track).not.toHaveBeenCalled();
+      expect(rigged.cart.drop).toHaveBeenCalledWith(cartChannel.key);
+    });
+
     it('drops the cart once the channel is not live any more', async () => {
       const rigged = begin(cartChannel);
       rigged.resolve

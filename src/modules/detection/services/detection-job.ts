@@ -346,7 +346,8 @@ export class DetectionJob {
   /** The cart is read while the job sees the live and holds the session id that resolved it. */
   private syncCart(snapshot: DetectionSnapshot): void {
     if (this.cartBrandId === undefined) return;
-    const live = snapshot.status === LiveStatus.LIVE && isJobRunning(snapshot);
+    const live =
+      snapshot.status === LiveStatus.LIVE && isJobRunning(snapshot) && !this.loginEnded();
     if (live && this.sessionId) {
       this.ctx.cart.track(this.key, { brandId: this.cartBrandId, sessionId: this.sessionId });
     } else {

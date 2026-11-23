@@ -101,6 +101,12 @@ describe('BackendApiClient.sessionCart', () => {
     await expect(client.sessionCart('b', '1')).rejects.toBeInstanceOf(BackendAuthError);
   });
 
+  it.each([undefined, -1, 1.5, '2', null])('rejects a cart_count of %p', async (cartCount) => {
+    get.mockResolvedValue({ is_live: true, cart_count: cartCount });
+
+    await expect(client.sessionCart('b', '1')).rejects.toBeInstanceOf(BackendRequestError);
+  });
+
   it('rejects an answer that is not an object', async () => {
     get.mockResolvedValue([]);
 
