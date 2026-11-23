@@ -58,6 +58,15 @@ describe('superviseWorker', () => {
     expect(exit).not.toHaveBeenCalled();
   });
 
+  it('counts a synchronous spawn throw as a crash', () => {
+    const failing = jest.fn(() => {
+      throw new Error('spawn');
+    });
+    superviseWorker(failing, exit, new EventEmitter());
+    jest.advanceTimersByTime(WORKER_RESTART_DELAY_MS);
+    expect(failing).toHaveBeenCalledTimes(2);
+  });
+
   it('restarts when the worker cannot start', () => {
     last().emit('error', new Error('ENOENT'));
     jest.advanceTimersByTime(WORKER_RESTART_DELAY_MS);
