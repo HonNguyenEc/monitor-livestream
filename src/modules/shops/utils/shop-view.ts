@@ -32,6 +32,7 @@ export function toShopRow(
     reason_code: detection.reasonCode,
     checked_at: detection.checkedAt,
     live_since: detection.liveSince,
+    next_check_at: detection.nextCheckAt,
     frame_url: frameUrl(shop.key, detection),
     cookie_set: hasStoredCookie(shop, cookies),
     title: detection.title,

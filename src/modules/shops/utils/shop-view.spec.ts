@@ -47,6 +47,7 @@ describe('toShopRow', () => {
         reasonCode: ReasonCode.NOT_LIVE,
         checkedAt: '2026-01-01T00:00:00Z',
         liveSince: null,
+        nextCheckAt: null,
         framePath: 'C:\\frames\\a.jpg',
         frameAtMs: 1234,
         title: 'POSY LIVE_23.11_AI',

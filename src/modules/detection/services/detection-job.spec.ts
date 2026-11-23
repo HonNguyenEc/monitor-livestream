@@ -1,82 +1,25 @@
 import { ErrorCode } from '../../../common/constants/error-codes.constants';
-import { Detector } from '../../../common/enums/detector.enum';
 import { JobState } from '../../../common/enums/job-state.enum';
 import { LiveStatus } from '../../../common/enums/live-status.enum';
 import { Platform } from '../../../common/enums/platform.enum';
 import { ReasonCode } from '../../../common/enums/reason-code.enum';
-import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { DomainException } from '../../../common/exceptions/domain.exception';
-import { DetectionStateStore } from '../../detection-state';
 import { ResolveFailureCode } from '../../resolvers/enums/resolve-failure-code.enum';
 import { failed, resolved, ResolveResult } from '../../resolvers/models/resolve-result.model';
 import { Channel } from '../../shops';
-import { DetectorEnd, DetectorRun, FrameDetector } from '../detectors/frame-detector.interface';
-import { JobContext } from '../models/job-context.model';
-import { DetectionJob } from './detection-job';
-
-const FRAME_PATH = 'C:/data/runtime/frames/k/latest.jpg';
-const STREAM = 'https://cdn.example/live.flv';
-const NOT_LIVE = failed(ResolveFailureCode.NOT_LIVE, 'off');
-const SECOND = 1000;
-
-const tiktok: Channel = {
-  key: 'tiktok_a',
-  platform: Platform.TIKTOK,
-  source: ShopSource.MANUAL,
-  channelId: null,
-  label: 'a',
-  username: 'a',
-};
-const shopee: Channel = { ...tiktok, key: 'shopee_a', platform: Platform.SHOPEE, userId: 7 };
-const backend: Channel = { ...shopee, key: 'shopee_api_x', source: ShopSource.BACKEND };
-
-interface Rig {
-  store: DetectionStateStore;
-  resolve: jest.Mock<Promise<ResolveResult>, [{ signal?: AbortSignal }]>;
-  detect: jest.Mock<Promise<DetectorEnd>, [DetectorRun]>;
-  available: jest.Mock<Promise<boolean>, []>;
-  channel: jest.Mock<Promise<Channel | undefined>, [string]>;
-  toResolveRequest: jest.Mock;
-  epoch: { value: number };
-  directory: { channelsSettled: boolean };
-  job: DetectionJob;
-}
-
-function rig(channel: Channel = tiktok): Rig {
-  const store = new DetectionStateStore();
-  const resolve = jest.fn<Promise<ResolveResult>, [{ signal?: AbortSignal }]>();
-  const detect = jest.fn<Promise<DetectorEnd>, [DetectorRun]>();
-  const available = jest.fn<Promise<boolean>, []>().mockResolvedValue(true);
-  const channelOf = jest.fn<Promise<Channel | undefined>, [string]>().mockResolvedValue(channel);
-  const toResolveRequest = jest.fn(async (c: Channel) => ({ key: c.key, platform: c.platform }));
-  const epoch = { value: 1 };
-  const directory = { channel: channelOf, toResolveRequest, channelsSettled: true };
-  const detector: FrameDetector = { kind: Detector.FFMPEG, available, run: detect };
-  const ctx = {
-    store,
-    directory,
-    resolver: { resolve },
-    settings: { get: () => Promise.resolve({ detector: Detector.FFMPEG }) },
-    detectors: [detector],
-    loginEpoch: () => epoch.value,
-    framePathOf: () => FRAME_PATH,
-  } as unknown as JobContext;
-  const job = new DetectionJob(channel, ctx);
-  store.update(channel.key, { jobState: JobState.RETRYING, status: LiveStatus.CHECKING });
-  return {
-    store,
-    resolve,
-    detect,
-    available,
-    channel: channelOf,
-    toResolveRequest,
-    epoch,
-    directory,
-    job,
-  };
-}
-
-const advance = (ms: number): Promise<void> => jest.advanceTimersByTimeAsync(ms);
+import { DetectorEnd } from '../detectors/frame-detector.interface';
+import {
+  advance,
+  backend,
+  FRAME_PATH,
+  NOT_LIVE,
+  rig,
+  Rig,
+  SECOND,
+  shopee,
+  STREAM,
+  tiktok,
+} from './detection-job.rig';
 
 describe('DetectionJob', () => {
   let current: Rig;
@@ -101,7 +44,7 @@ describe('DetectionJob', () => {
     await advance(0);
 
     expect(store.get(tiktok.key)).toMatchObject({
-      jobState: JobState.RETRYING,
+      jobState: JobState.WAITING,
       status: LiveStatus.OFFLINE,
       reasonCode: ReasonCode.NOT_LIVE,
       attempts: 1,

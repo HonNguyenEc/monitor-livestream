@@ -23,6 +23,8 @@ export class ShopRowDto {
   reason_code: ReasonCode | null;
   checked_at: string | null;
   live_since: string | null;
+  /** When the next attempt starts, while `job_state` is `waiting`; null otherwise. */
+  next_check_at: string | null;
   /** Null until the first frame of this channel is captured; the same rule for every channel. */
   frame_url: string | null;
   /** Manual Shopee rows: a Seller Center cookie is stored on this machine for the row's user id; false for every other row. */

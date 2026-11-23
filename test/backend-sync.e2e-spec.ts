@@ -86,6 +86,7 @@ describe('Backend sync (e2e)', () => {
       reason_code: null,
       checked_at: null,
       live_since: null,
+      next_check_at: null,
       frame_url: null,
       cookie_set: false,
       title: null,

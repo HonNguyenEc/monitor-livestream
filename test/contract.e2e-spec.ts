@@ -34,7 +34,9 @@ const SHOP_ROW_SHAPE = {
   label: expect.any(String),
   source: expect.stringMatching(/^(manual|brand_tiktok|backend)$/),
   status: expect.stringMatching(/^(live|offline|unknown|no_signal|checking|not_checked)$/),
-  job_state: expect.stringMatching(/^(stopped|retrying|checking_image|playing|stopping|error)$/),
+  job_state: expect.stringMatching(
+    /^(stopped|retrying|waiting|checking_image|playing|stopping|error)$/,
+  ),
   attempts: expect.any(Number),
   reason_code: null,
   cookie_set: expect.any(Boolean),
@@ -94,7 +96,14 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
       expect(items.length).toBeGreaterThan(0);
       for (const row of items) {
         expect(row).toMatchObject(SHOP_ROW_SHAPE);
-        for (const field of ['message', 'checked_at', 'live_since', 'frame_url', 'channel_id']) {
+        for (const field of [
+          'message',
+          'checked_at',
+          'live_since',
+          'next_check_at',
+          'frame_url',
+          'channel_id',
+        ]) {
           expect(nullableString(row[field])).toBe(true);
         }
       }
@@ -410,6 +419,7 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
           attempts: 2,
           reason_code: null,
           live_since: '2026-01-01T00:00:00.000Z',
+          next_check_at: null,
           frame_url: `/api/v1/shops/${KNOWN_SHOP}/frame?t=1700000000000`,
         });
       }

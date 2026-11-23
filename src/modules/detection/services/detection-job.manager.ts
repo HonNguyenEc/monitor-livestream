@@ -54,6 +54,7 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
       settings,
       detectors,
       loginEpoch: () => backend.epoch,
+      isOnAir: (brandId) => backend.onAirSchedule(brandId) !== null,
       framePathOf: (key) => framePathOf(dataDir, key),
     };
   }

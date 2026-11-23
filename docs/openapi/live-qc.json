@@ -1160,6 +1160,7 @@
             "enum": [
               "stopped",
               "retrying",
+              "waiting",
               "checking_image",
               "playing",
               "stopping",
@@ -1180,6 +1181,11 @@
           "live_since": {
             "type": "string",
             "nullable": true
+          },
+          "next_check_at": {
+            "type": "string",
+            "nullable": true,
+            "description": "When the next attempt starts, while `job_state` is `waiting`; null otherwise."
           },
           "frame_url": {
             "type": "string",
@@ -1215,6 +1221,7 @@
           "message",
           "checked_at",
           "live_since",
+          "next_check_at",
           "frame_url",
           "cookie_set",
           "title",
@@ -1417,6 +1424,7 @@
             "enum": [
               "stopped",
               "retrying",
+              "waiting",
               "checking_image",
               "playing",
               "stopping",
@@ -1438,6 +1446,11 @@
           "live_since": {
             "type": "string",
             "nullable": true
+          },
+          "next_check_at": {
+            "type": "string",
+            "nullable": true,
+            "description": "When the next attempt starts, while `job_state` is `waiting`; null otherwise."
           },
           "frame_url": {
             "type": "string",
@@ -1501,6 +1514,7 @@
           "message",
           "checked_at",
           "live_since",
+          "next_check_at",
           "frame_url",
           "cookie_set",
           "title",
@@ -1736,6 +1750,7 @@
             "enum": [
               "stopped",
               "retrying",
+              "waiting",
               "checking_image",
               "playing",
               "stopping",

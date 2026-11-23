@@ -13,5 +13,7 @@ export interface JobContext {
   detectors: readonly FrameDetector[];
   /** The login epoch now; a backend channel's job ends when it differs from the one the job started under. */
   loginEpoch: () => number;
+  /** Whether the brand has a schedule on air now. */
+  isOnAir: (brandId: string) => boolean;
   framePathOf: (key: string) => string;
 }
