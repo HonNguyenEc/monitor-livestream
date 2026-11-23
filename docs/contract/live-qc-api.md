@@ -388,7 +388,7 @@ As `MpvLayout` and `ContainerWindow` of the Python tool: one desktop window, "Mo
 
 ### Monitor
 
-`POST /monitor/start` keeps one detection job per selected channel, as `monitor.py` does. The selection (platforms, and keys unless `null`) lives in memory, so a service restart ends monitoring, as in Python.
+`POST /monitor/start` keeps one detection job per selected channel, as `monitor.py` does. The selection (platforms, and keys unless `null`) is kept in `monitor.json` in the data folder while the monitor runs, so a service restart resumes it (unlike Python).
 
 - A pass runs at once and then 5 s after the previous one ended; passes never overlap. It starts a job for every selected channel the monitor has not started yet, 2 s apart, and stops the job of a channel the monitor started that is no longer selected or no longer listed.
 - A second `POST /monitor/start` replaces the selection and applies at once; it cuts a start queue short.
@@ -397,6 +397,7 @@ As `MpvLayout` and `ContainerWindow` of the Python tool: one desktop window, "Mo
 - `POST /monitor/stop` stops every job the monitor started or adopted before it answers.
 - A `shops.json` that cannot be read skips the pass: nothing is stopped, the next pass tries again.
 - `keys` in `MonitorState` come sorted.
+- `monitor.json` is written on `POST /monitor/start`, on every change of the selection (a rename, keys removed after a backend session change) and removed on `POST /monitor/stop`; a service shutdown leaves it. At start the service runs the monitor with the saved selection. Local channels start at once; backend channels are not in the channel list until the admin pushes the session, and until the first sync of the session the keys are kept (then the rule below removes the unlisted ones). A `monitor.json` that cannot be read or is not a selection is logged once and the service starts without a monitor; the file is not overwritten until the next `POST /monitor/start` or `POST /monitor/stop`.
 - When the backend session changes (another account, a forget, or a new login after one), the first pass that completes once the new session's first sync has landed removes from `keys` every selected channel the channel list no longer has, so `GET /monitor` stops counting it and it does not come back by itself. Until that sync lands nothing is removed, so a channel the new account also sees is kept. A forget lists no backend channel, so a pass that runs between a logout and the next login removes them all, also when the same account logs in again. The same pass starts again every monitored backend channel that is still listed (their jobs ended with the old session). A local channel leaves `keys` only if it is no longer in `shops.json`; a selection with `keys: null` has nothing to remove. When every key is removed the monitor keeps running with `keys: []` and watches nothing until the next `POST /monitor/start` or `POST /monitor/stop`.
 - Unlike Python, renaming a channel that a keyed selection names moves the selection to the new key, so the channel is monitored under it from the next pass. A selection with `keys: null` already includes it.
 
@@ -502,3 +503,4 @@ All pages sit under one parent nav item, "Monitor Livestream", and are open to a
 - v1 + session push order: the last `PUT` or `DELETE /backend/session` wins, also when an earlier push finishes its check later. `BackendSession` tokens must be printable ASCII without spaces, at most 4096 characters; `email` and `name` at most 256 (`400 BAD_REQUEST`). The OpenAPI document gains `maxLength` on those fields; the generated types do not change.
 - v1 + live kind: `ShopRow` and the tiles of `LayoutSnapshot` and `Wall` gain `title`, `live_kind` and `live_kind_by`; the mpv window badges its tiles. Regenerate the consumer types.
 - v1 + mpv IPC retry: while a player plays, a frame-count request that fails or times out is retried twice (5 s apart) before the run counts as lost frames, so a loaded machine or network no longer ends `live` early. Response shapes are unchanged.
+- v1 + monitor restart: the monitor selection survives a service restart (Monitor). Response shapes are unchanged.
