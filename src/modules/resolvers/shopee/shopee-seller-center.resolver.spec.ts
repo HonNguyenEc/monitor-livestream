@@ -66,6 +66,7 @@ describe('ShopeeSellerCenterResolver', () => {
       urls: [STREAM_URL],
       detail: `session ${SESSION_ID} via Seller Center (${SESSION_TITLE})`,
       title: SESSION_TITLE,
+      sessionId: String(SESSION_ID),
     });
     expect(client.ongoingLive).toHaveBeenCalledWith(USER_ID, expect.any(Number), undefined);
     expect(client.sessionInfo).toHaveBeenCalledWith(

@@ -53,7 +53,7 @@ export class DetectionJob {
   private readonly key: string;
   private readonly platform: Platform;
   private readonly startEpoch: number | null;
-  /** Set for a Shopee Open API channel only: the brand its live cart is read from. */
+  /** The brand its live cart is read from: a Shopee Open API channel's own, or the brand of a manual Shopee row. */
   private readonly cartBrandId: string | undefined;
   private verdict: VerdictState = NO_VERDICT;
   private attempts = 0;
@@ -87,7 +87,12 @@ export class DetectionJob {
     this.platform = channel.platform;
     this.brandId = channel.scheduleBrandId;
     this.startEpoch = channel.source === ShopSource.BACKEND ? ctx.loginEpoch() : null;
-    this.cartBrandId = channel.source === ShopSource.BACKEND ? channel.brandId : undefined;
+    this.cartBrandId =
+      channel.source === ShopSource.BACKEND
+        ? channel.brandId
+        : channel.source === ShopSource.MANUAL && channel.platform === Platform.SHOPEE
+          ? channel.scheduleBrandId
+          : undefined;
   }
 
   /** Settles when the loop is over and it has asked for the processes it started to be killed. Never rejects. */

@@ -139,6 +139,28 @@ describe('DetectionJob', () => {
       expect(manual.cart.track).not.toHaveBeenCalled();
     });
 
+    it('tracks a live manual Shopee channel with a brand, but not a TikTok one', async () => {
+      const branded: Channel = { ...shopee, scheduleBrandId: 'brand-9' };
+      const withBrand = begin(branded);
+      withBrand.resolve.mockResolvedValue(resolved([STREAM], 'ok', 'T', '123456'));
+      liveDetector(withBrand);
+      withBrand.job.start();
+      await advance(0);
+      expect(withBrand.cart.track).toHaveBeenCalledWith(branded.key, {
+        brandId: 'brand-9',
+        sessionId: '123456',
+      });
+      withBrand.job.stop();
+      await withBrand.job.finished;
+
+      const tiktokBranded = begin({ ...tiktok, scheduleBrandId: 'brand-9' });
+      tiktokBranded.resolve.mockResolvedValue(resolved([STREAM], 'ok', 'T', '123456'));
+      liveDetector(tiktokBranded);
+      tiktokBranded.job.start();
+      await advance(0);
+      expect(tiktokBranded.cart.track).not.toHaveBeenCalled();
+    });
+
     it('does not track a write that lands after the login changed', async () => {
       const rigged = begin(cartChannel);
       rigged.resolve.mockResolvedValue(resolved([STREAM], 'ok', 'T', 'session-123'));

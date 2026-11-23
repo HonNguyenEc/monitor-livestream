@@ -153,7 +153,12 @@ export class ShopeeSellerCenterResolver implements PlatformResolver {
     const url = info.sessionStreamingUrl;
     if (typeof url === 'string' && isHttpUrl(url)) {
       const title = info.sessionTitle;
-      return resolved([url], msgResolved(sessionId, safeError(String(title || ''))), title);
+      return resolved(
+        [url],
+        msgResolved(sessionId, safeError(String(title || ''))),
+        title,
+        String(sessionId),
+      );
     }
     return failed(ResolveFailureCode.NO_PLAY_URL, msgNoPlayUrl(sessionId));
   }
