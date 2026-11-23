@@ -44,7 +44,7 @@ Rules:
 The admin never computes a key for a manual row.
 
 - A manual row of `GET /live-qc/channels` joins its `ShopRow` on `ShopRow.channel_id == ChannelItem.id`.
-- A `brand_tiktok` row is a `ShopRow` with `source == "brand_tiktok"` and `channel_id == null`. It is read-only: no edit or delete control. It joins its `ChannelItem` on the key `tiktok_<username>`.
+- A `brand_tiktok` row is a `ShopRow` with `source == "brand_tiktok"` and `channel_id == null`. It is read-only: no edit or delete control, and needs no join; the admin shows it from the `ShopRow` alone. A key is not a reliable join field: sanitizing turns `.` and other characters into `_`.
 - A Shopee Open API row (`source == "backend"`) has no `ChannelItem`.
 
 ### Known limitations
