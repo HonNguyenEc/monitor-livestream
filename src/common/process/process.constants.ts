@@ -42,5 +42,5 @@ export const WORKER_RESTART_DELAY_MS = 5_000;
 export const MAX_CRASHES = 5;
 export const CRASH_WINDOW_MS = 10 * 60_000;
 /** How often the worker checks that its supervisor is still alive. */
-export const PARENT_CHECK_INTERVAL_MS = 5_000;
+export const PARENT_CHECK_INTERVAL_MS = 1_000;
 export const SUPERVISED_SIGNALS: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGBREAK'];

@@ -23,6 +23,7 @@ export function superviseWorker(
   let child: ChildProcess | undefined;
   let timer: NodeJS.Timeout | undefined;
   let stopping = false;
+  let portRetried = false;
 
   const launch = (): void => {
     let worker: ChildProcess;
@@ -49,9 +50,17 @@ export function superviseWorker(
   const onWorkerEnd = (code: number | null, signal: NodeJS.Signals | null): void => {
     if (stopping || code === PROCESS_SUCCESS_EXIT_CODE) return exit(PROCESS_SUCCESS_EXIT_CODE);
     if (code === PORT_IN_USE_EXIT_CODE) {
-      logger.warn('The port is taken by another instance; not restarting');
-      return exit(PROCESS_SUCCESS_EXIT_CODE);
+      // The holder may be an orphan worker of a killed supervisor that is about to exit: retry once.
+      if (portRetried) {
+        logger.warn('The port is still taken by another instance; not restarting');
+        return exit(PROCESS_SUCCESS_EXIT_CODE);
+      }
+      portRetried = true;
+      logger.warn(`The port is taken; retrying once in ${WORKER_RESTART_DELAY_MS} ms`);
+      timer = setTimeout(launch, WORKER_RESTART_DELAY_MS);
+      return;
     }
+    portRetried = false;
     const at = now();
     crashes.push(at);
     while (crashes.length > 0 && at - crashes[0] > CRASH_WINDOW_MS) crashes.shift();
