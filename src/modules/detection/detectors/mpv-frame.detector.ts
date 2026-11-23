@@ -176,6 +176,7 @@ export class MpvFrameDetector implements FrameDetector {
     let last = await this.firstFrames(session);
     if (last === 0) return this.ended(session, DetectorEnd.NO_SIGNAL);
     let saveFailureLogged = false;
+    let retryLogged = false;
     for (;;) {
       const saved = await session.snapshot();
       if (!saved && !saveFailureLogged && !session.over.aborted) {
@@ -186,7 +187,11 @@ export class MpvFrameDetector implements FrameDetector {
       }
       report.frame(saved);
       if (!(await abortableSleep(PLAYING_CHECK_MS, session.over))) break;
-      const now = await this.framesWithRetry(session, key);
+      const now = await this.framesWithRetry(session, (retry) => {
+        if (retryLogged) return;
+        retryLogged = true;
+        this.logger.log(`mpv of ${key}: frame count answered on retry ${retry}`);
+      });
       if (now <= last) break;
       last = now;
     }
@@ -194,12 +199,14 @@ export class MpvFrameDetector implements FrameDetector {
   }
 
   /** The count of a playing check; an unanswered request is asked again, and 0 when it never came or the run ended. */
-  private async framesWithRetry(session: Session, key: string): Promise<number> {
+  private async framesWithRetry(
+    session: Session,
+    survived: (retry: number) => void,
+  ): Promise<number> {
     for (let retry = 0; ; retry++) {
       const now = await session.framesOrUnknown();
       if (now !== null) {
-        if (retry > 0)
-          this.logger.log(`mpv of ${key}: frame count answered after ${retry} retries`);
+        if (retry > 0) survived(retry);
         return now;
       }
       if (

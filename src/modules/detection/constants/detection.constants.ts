@@ -12,6 +12,7 @@ export const IMAGE_CHECK_MS = 20 * MS_PER_SECOND;
 export const PLAYING_CHECK_MS = 30 * MS_PER_SECOND;
 /** A playing check whose IPC request failed is asked again this many times, this far apart, before it counts as a stall. */
 export const PLAYING_CHECK_RETRIES = 2;
+// Long enough for a loaded pipe to recover, short against the 30 s check.
 export const PLAYING_CHECK_RETRY_MS = 5 * MS_PER_SECOND;
 /** The first frame is asked for once a second, as Python does. */
 export const FIRST_FRAME_POLL_MS = MS_PER_SECOND;

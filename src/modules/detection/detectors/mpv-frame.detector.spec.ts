@@ -353,10 +353,70 @@ describe('MpvFrameDetector', () => {
     await tick(PLAYING_CHECK_MS + PLAYING_CHECK_RETRY_MS);
 
     expect(report.frame).toHaveBeenCalledTimes(2);
-    expect(log).toHaveBeenCalledWith(expect.stringContaining('answered after 1 retries'));
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('answered on retry 1'));
     controller.abort();
     expect(await ended).toBe(DetectorEnd.STOPPED);
     log.mockRestore();
+  });
+
+  it('a retry that saves a run is logged once, not at every check', async () => {
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+    frames
+      .mockResolvedValueOnce(100)
+      .mockRejectedValueOnce(new Error('mpv did not answer'))
+      .mockResolvedValueOnce(200)
+      .mockRejectedValueOnce(new Error('mpv did not answer'))
+      .mockResolvedValue(300);
+    const ended = run();
+    await tick(1_000);
+
+    await tick(PLAYING_CHECK_MS + PLAYING_CHECK_RETRY_MS);
+    await tick(PLAYING_CHECK_MS + PLAYING_CHECK_RETRY_MS);
+
+    expect(frames).toHaveBeenCalledTimes(5);
+    expect(report.frame).toHaveBeenCalledTimes(3);
+    expect(log.mock.calls.filter(([text]) => String(text).includes('on retry'))).toHaveLength(1);
+    controller.abort();
+    expect(await ended).toBe(DetectorEnd.STOPPED);
+    log.mockRestore();
+  });
+
+  it('stays live when the second retry is the one that answers', async () => {
+    frames
+      .mockResolvedValueOnce(100)
+      .mockRejectedValueOnce(new Error('mpv did not answer'))
+      .mockRejectedValueOnce(new Error('mpv did not answer'))
+      .mockResolvedValue(900);
+    const ended = run();
+    await tick(1_000);
+
+    await tick(PLAYING_CHECK_MS + 2 * PLAYING_CHECK_RETRY_MS);
+
+    expect(frames).toHaveBeenCalledTimes(4);
+    expect(report.frame).toHaveBeenCalledTimes(2);
+    controller.abort();
+    expect(await ended).toBe(DetectorEnd.STOPPED);
+  });
+
+  it('does not retry in the first-frame window: an IPC error is 0 and ends no_signal at 20 s', async () => {
+    frames.mockRejectedValue(new Error('mpv did not answer'));
+    const ended = run();
+
+    await tick(IMAGE_CHECK_MS);
+
+    expect(await ended).toBe(DetectorEnd.NO_SIGNAL);
+    expect(frames.mock.calls.length).toBeGreaterThanOrEqual(19);
+  });
+
+  it('a stop while a frame count request is pending is stopped', async () => {
+    frames.mockResolvedValueOnce(100).mockReturnValue(new Promise(() => undefined));
+    const ended = run();
+    await tick(1_000);
+    await tick(PLAYING_CHECK_MS + 1_000);
+
+    controller.abort();
+
+    expect(await ended).toBe(DetectorEnd.STOPPED);
   });
 
   it('a count that answered without growth is lost_frames at once, with no retry', async () => {
