@@ -122,6 +122,7 @@ Every non-2xx response has the same envelope as livestream-backend, so `getDetai
 | `job_state` | `stopped`, `retrying`, `checking_image`, `playing`, `stopping`, `error`                                                                                                             |
 | `reason_code` | `not_live`, `no_stream_url`, `cookie_missing`, `cookie_invalid`, `cookie_store_unreadable`, `seller_center_no_access`, `invalid_live_url`, `missing_user_id`, `lookup_failed`, `platform_unreachable`, `backend_not_connected`, `backend_error`, `unsupported`, `tool_missing`, `player_failed`, `no_frames`, `internal_error` (see Detection behaviour) |
 | `detector`  | `mpv`, `ffmpeg`                                                                                                                                                                     |
+| `live_kind` | `ai` (our AI avatar hosts the live), `human` |
 | `aspect`    | `9:16`, `16:9`, `3:4`, `1:1`                                                                                                                                                        |
 
 ## Endpoints
@@ -161,6 +162,9 @@ ShopRow = {
   checked_at: string | null; live_since: string | null;
   frame_url: string | null;   // path from the host root, e.g. /api/v1/shops/<key>/frame?t=<ms>; null until the first frame
   cookie_set: boolean;        // local Shopee shops: a Seller Center cookie is stored
+  title: string | null;       // title of the live the running job last resolved (one line, at most 200 characters); null without a job, before its first resolve, and for a stream found by yt-dlp
+  live_kind: LiveKind | null; // who hosts the live, see "Live kind"; null when nothing says
+  live_kind_by: string | null; // what decided live_kind: `schedule`, the id of the AI title rule, or `title` when no rule matched
 }
 // frame_url is non-null exactly when GET /shops/:key/frame returns an image; its `t` query changes with every new frame.
 // Load the image with GET /shops/:key/frame through the API client, so its base URL (and the dev proxy) applies.
@@ -227,7 +231,7 @@ LayoutSettings = { enabled; x; y; width; height /* either 0 = full work area */;
 // A successful PUT restarts running detection jobs only when `detector` or `show_mpv` changed (as the Python tool does), so they pick up the new detector or window mode.
 // enabled, x, y, width, height and ontop drive the mpv window (see "mpv window" below); a move or resize of that window by the operator is saved here.
 LayoutSnapshot = { settings: LayoutSettings; screen: Area; area: Area; aspects: Aspect[];
-                   detectors: Detector[]; rows; columns; tiles: { key; label; live; visible }[] }
+                   detectors: Detector[]; rows; columns; tiles: { key; label; live; visible; title; live_kind; live_kind_by }[] }  // the last three as on ShopRow
 // screen: the primary screen's work area (the screen minus the taskbar) in physical pixels, asked once when the service starts;
 //   1920 x 1080 until that answer comes (about a second) and when Windows cannot be asked.
 // area: x, y, width, height of the settings when width and height are both set, otherwise screen.
@@ -237,7 +241,7 @@ LayoutSnapshot = { settings: LayoutSettings; screen: Area; area: Area; aspects: 
 // visible: false for a tile past rows x columns (tiles are counted in the order listed).
 
 Wall = { settings: { rows; columns; gap; aspect; live_only }; detector: Detector;
-         tiles: { key; label; live; visible; url: string | null }[] }  // url: signed HTTP-FLV, expires
+         tiles: { key; label; live; visible; title; live_kind; live_kind_by; url: string | null }[] }  // url: signed HTTP-FLV, expires
 ```
 
 ## Detection behaviour
@@ -374,6 +378,7 @@ As `MpvLayout` and `ContainerWindow` of the Python tool: one desktop window, "Mo
 
 - A channel gets a tile when its job starts and loses it when the job ends, as `MpvLayout.join` / `leave` in Python: `○  chờ live` while the job resolves, waits or retries, and the video once its mpv draws into it (mpv.exe only; mpv.net cannot draw into another window and floats). The window opens with the first tile when the detector is mpv and `show_mpv` and `enabled` are on, otherwise with the first shown player.
 - Tiles are the channels whose job runs, live first, then in the order the jobs started (`live_only` keeps only live ones), placed by the grid rule above on the window's client area with `gap`; a tile past rows x columns is hidden. A minimized window keeps the last client area. The window and `LayoutSnapshot` list the same running jobs. Each tile has a 22 px caption: `●  LIVE   <label>` or `○  chờ live   <label>`.
+- A tile whose channel has a `live_kind` shows a small badge at the right end of its caption strip: `AI` or `Người`, by the rules of "Live kind"; no badge while the kind is `null`.
 - The window is shown only while the detector is mpv, `show_mpv` and `enabled` are on and a tile is visible. It opens at `x`, `y`, `width`, `height`, maximized when width or height is 0, and stays on top with `ontop`.
 - A move or resize by the operator is saved to the settings 0.8 s after it settles (all 0 when maximized), and the window is not moved back by the save. A size under 200 x 150 is not saved. Closing the window minimizes it; monitoring goes on.
 - A setting change other than `detector` or `show_mpv` does not restart players: a player started before `enabled` changed keeps its window mode until it restarts (as in Python).
@@ -394,6 +399,24 @@ As `MpvLayout` and `ContainerWindow` of the Python tool: one desktop window, "Mo
 - `keys` in `MonitorState` come sorted.
 - When the backend session changes (another account, a forget, or a new login after one), the first pass that completes once the new session's first sync has landed removes from `keys` every selected channel the channel list no longer has, so `GET /monitor` stops counting it and it does not come back by itself. Until that sync lands nothing is removed, so a channel the new account also sees is kept. A forget lists no backend channel, so a pass that runs between a logout and the next login removes them all, also when the same account logs in again. The same pass starts again every monitored backend channel that is still listed (their jobs ended with the old session). A local channel leaves `keys` only if it is no longer in `shops.json`; a selection with `keys: null` has nothing to remove. When every key is removed the monitor keeps running with `keys: []` and watches nothing until the next `POST /monitor/start` or `POST /monitor/stop`.
 - Unlike Python, renaming a channel that a keyed selection names moves the selection to the new key, so the channel is monitored under it from the next pass. A selection with `keys: null` already includes it.
+
+### Live kind
+
+`live_kind` says who hosts a channel's live, and `live_kind_by` what decided it. The first rule that applies wins:
+
+1. A backend channel whose brand has a schedule on air (the same window as `on_air_schedule_id`) is `ai`, by `schedule`, whatever its title says and with or without a running job: every live the backend schedules is an AI live.
+2. A `title` that matches an AI title rule is `ai`, by the id of that rule.
+3. Any other `title` is `human`, by `title`.
+4. Without a schedule and a title both fields are `null`.
+
+AI title rules (case-insensitive, after trimming and collapsing whitespace); each is one entry with its examples in `src/common/live-kind/live-kind.rules.ts`, and a new title format is a new entry there:
+
+| Rule id | Title format | Example |
+| --- | --- | --- |
+| `ai-livestream-prefix` | starts with `AI Livestream` (anything may follow, but not a letter or digit glued to it) | `AI Livestream - Lix - 23.11` |
+| `brand-live-date-ai` | `{brand} LIVE_{day}.{month}_AI` | `POSY LIVE_23.11_AI` |
+
+`title` is what the platform returned on the job's last successful resolve (TikTok room API, Seller Center session info, backend `play_url`). A stream found by yt-dlp has no title. Ids of rules in use are never renamed.
 
 ### Wall tile rule
 
@@ -477,3 +500,4 @@ All pages sit under one parent nav item, "Monitor Livestream", and are open to a
 - v1 + monitor after account switch: a running monitor restarts the jobs of its backend channels that both accounts see. Response shapes are unchanged.
 - v1 + monitor selection after account switch: once the new backend session's first sync has landed, the next pass removes the selected keys the channel list no longer has from `MonitorState.keys`. Response shapes are unchanged.
 - v1 + session push order: the last `PUT` or `DELETE /backend/session` wins, also when an earlier push finishes its check later. `BackendSession` tokens must be printable ASCII without spaces, at most 4096 characters; `email` and `name` at most 256 (`400 BAD_REQUEST`). The OpenAPI document gains `maxLength` on those fields; the generated types do not change.
+- v1 + live kind: `ShopRow` and the tiles of `LayoutSnapshot` and `Wall` gain `title`, `live_kind` and `live_kind_by`; the mpv window badges its tiles. Regenerate the consumer types.

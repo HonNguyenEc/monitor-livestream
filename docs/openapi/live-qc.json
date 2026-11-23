@@ -1332,6 +1332,13 @@
           "internal_error"
         ]
       },
+      "LiveKind": {
+        "type": "string",
+        "enum": [
+          "ai",
+          "human"
+        ]
+      },
       "ShopRowDto": {
         "type": "object",
         "properties": {
@@ -1340,6 +1347,14 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/ReasonCode"
+              }
+            ]
+          },
+          "live_kind": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LiveKind"
               }
             ]
           },
@@ -1407,10 +1422,21 @@
           },
           "cookie_set": {
             "type": "boolean"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true,
+            "description": "Title of the live the running job last resolved; null without one."
+          },
+          "live_kind_by": {
+            "type": "string",
+            "nullable": true,
+            "description": "What decided `live_kind`: `schedule`, the id of the AI title rule, or `title` when no rule matched."
           }
         },
         "required": [
           "reason_code",
+          "live_kind",
           "key",
           "platform",
           "label",
@@ -1422,7 +1448,9 @@
           "checked_at",
           "live_since",
           "frame_url",
-          "cookie_set"
+          "cookie_set",
+          "title",
+          "live_kind_by"
         ]
       },
       "ShopListResponseDto": {
@@ -1674,6 +1702,14 @@
               }
             ]
           },
+          "live_kind": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LiveKind"
+              }
+            ]
+          },
           "key": {
             "type": "string"
           },
@@ -1739,6 +1775,16 @@
           "cookie_set": {
             "type": "boolean"
           },
+          "title": {
+            "type": "string",
+            "nullable": true,
+            "description": "Title of the live the running job last resolved; null without one."
+          },
+          "live_kind_by": {
+            "type": "string",
+            "nullable": true,
+            "description": "What decided `live_kind`: `schedule`, the id of the AI title rule, or `title` when no rule matched."
+          },
           "config": {
             "nullable": true,
             "type": "object",
@@ -1770,6 +1816,7 @@
         },
         "required": [
           "reason_code",
+          "live_kind",
           "key",
           "platform",
           "label",
@@ -1782,6 +1829,8 @@
           "live_since",
           "frame_url",
           "cookie_set",
+          "title",
+          "live_kind_by",
           "config",
           "session",
           "schedules",
@@ -2137,6 +2186,14 @@
       "LayoutTileDto": {
         "type": "object",
         "properties": {
+          "live_kind": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LiveKind"
+              }
+            ]
+          },
           "key": {
             "type": "string"
           },
@@ -2149,13 +2206,26 @@
           "visible": {
             "type": "boolean",
             "description": "False when the tile does not fit in rows × columns."
+          },
+          "title": {
+            "type": "string",
+            "nullable": true,
+            "description": "Title of the live the job last resolved; null without one."
+          },
+          "live_kind_by": {
+            "type": "string",
+            "nullable": true,
+            "description": "What decided `live_kind`: `schedule`, the id of the AI title rule, or `title` when no rule matched."
           }
         },
         "required": [
+          "live_kind",
           "key",
           "label",
           "live",
-          "visible"
+          "visible",
+          "title",
+          "live_kind_by"
         ]
       },
       "LayoutSnapshotDto": {
@@ -2329,6 +2399,14 @@
       "WallTileDto": {
         "type": "object",
         "properties": {
+          "live_kind": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LiveKind"
+              }
+            ]
+          },
           "key": {
             "type": "string"
           },
@@ -2342,6 +2420,16 @@
             "type": "boolean",
             "description": "False when the tile does not fit in rows × columns."
           },
+          "title": {
+            "type": "string",
+            "nullable": true,
+            "description": "Title of the live the job last resolved; null without one."
+          },
+          "live_kind_by": {
+            "type": "string",
+            "nullable": true,
+            "description": "What decided `live_kind`: `schedule`, the id of the AI title rule, or `title` when no rule matched."
+          },
           "url": {
             "type": "string",
             "nullable": true,
@@ -2349,10 +2437,13 @@
           }
         },
         "required": [
+          "live_kind",
           "key",
           "label",
           "live",
           "visible",
+          "title",
+          "live_kind_by",
           "url"
         ]
       },
