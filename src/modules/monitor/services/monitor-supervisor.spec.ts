@@ -28,7 +28,7 @@ describe('MonitorSupervisor', () => {
   let directory: { channels: jest.Mock };
   let detection: { startChannel: jest.Mock; stop: jest.Mock; isActive: jest.Mock };
 
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.useFakeTimers();
     channels = [A, B, C, SHOPEE];
     running = new Set();
@@ -53,8 +53,12 @@ describe('MonitorSupervisor', () => {
       detection as never,
       control,
       backend as never,
+      {
+        load: jest.fn(() => Promise.resolve(null)),
+        store: jest.fn(() => Promise.resolve()),
+      } as never,
     );
-    supervisor.onModuleInit();
+    await supervisor.onModuleInit();
   });
   afterEach(async () => {
     await supervisor.end();
