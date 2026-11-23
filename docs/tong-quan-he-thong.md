@@ -139,7 +139,7 @@ Code nằm trong [../src/](../src/). Quy ước chung:
 6. Khi chạy, [../src/main.ts](../src/main.ts):
    - xác định thư mục dữ liệu: bản đóng gói (Node SEA) dùng `%LOCALAPPDATA%\LiveQC\data`, chạy từ source dùng thư mục gốc repo;
    - bản đóng gói chuyển stdout/stderr vào `logs/live-qc.log` (nếu không ghi được thì dùng thư mục temp) và bắt lỗi fatal;
-   - đọc cấu hình theo thứ tự: biến môi trường của shell, `.env` trong thư mục dữ liệu (`QC_PORT`, `ALLOWED_ORIGINS`, `AUTO_LIVES_BACKEND_URL`), `environment.json` cạnh exe (chỉ bản đóng gói, do installer ghi theo môi trường), rồi mặc định trong code. Operator vẫn ghi đè được bằng `.env`;
+   - đọc cấu hình theo thứ tự: biến môi trường của shell, `.env` trong thư mục dữ liệu (`QC_PORT`, `ALLOWED_ORIGINS`, `AUTO_LIVES_BACKEND_URL`), `environment.json` cạnh exe (chỉ bản đóng gói, do installer ghi theo môi trường), rồi mặc định trong code. Operator vẫn ghi đè được bằng `.env` (một dòng `.env` để trống coi như chưa đặt). File hỏng chỉ ghi log ERROR, service vẫn chạy với mặc định;
    - đọc hoặc tạo mã truy cập trong `access_token.json`;
    - dựng app Fastify, gắn hook bảo vệ, Swagger ở `/docs` (bản đóng gói lấy Swagger UI từ thư mục `swagger-ui` cạnh file exe);
    - `listen` ở `127.0.0.1:<QC_PORT>`. Nếu cổng đã bị chiếm thì instance thứ hai log lỗi rồi thoát, nên mỗi máy chỉ có một service;
@@ -390,7 +390,7 @@ Mỗi trang poll đúng phần mình hiển thị, mặc định 5 s; banner hea
 
 ### 4.10 Tải installer qua backend
 
-1. Developer chạy `npm run package -- --env=<dev|uat|prod>` trên máy Windows của mình (bắt buộc có `--env`). Giá trị `ALLOWED_ORIGINS` và `AUTO_LIVES_BACKEND_URL` của môi trường lấy từ `scripts/package/environments.json` và được ghi vào `environment.json` cạnh exe; môi trường chưa có giá trị thì build dừng ngay. Kết quả nằm trong `build/installer/`: `LiveQC-Setup-<version>-<env>.exe` và `latest.json` (`{version, environment, file_name, size_bytes, sha256}`; backend bỏ qua field `environment`). Build sẽ dừng nếu tên file không đạt quy tắc của backend.
+1. Developer chạy `npm run package -- --env=<dev|uat|prod>` trên máy Windows của mình (bắt buộc có `--env`). Giá trị `ALLOWED_ORIGINS` và `AUTO_LIVES_BACKEND_URL` của môi trường lấy từ `scripts/package/environments.json` ; bước build ghi `environment.json` và installer đóng gói file đó cạnh exe; môi trường chưa có giá trị thì build dừng ngay. Kết quả nằm trong `build/installer/`: `LiveQC-Setup-<version>-<env>.exe` và `latest.json` (`{version, environment, file_name, size_bytes, sha256}`; backend bỏ qua field `environment`). Build sẽ dừng nếu tên file không đạt quy tắc của backend.
 2. Super admin upload installer, **sau đó** mới upload `latest.json`, vào MinIO dưới `live-qc/installer/` (qua MinIO console hoặc `mc`; không có trang upload). Manifest phải lên sau cùng để không bao giờ phát một installer upload dở. Muốn rollback thì upload lại manifest cũ. Dev và production dùng bucket riêng.
 3. `GET /api/v1/live-qc/installer` nằm trên `shared_router`, nên mọi tài khoản đã đăng nhập đều gọi được. API trả `{version, file_name, size_bytes, sha256, download_url, expires_in}`. `download_url` là presigned link của MinIO với `Content-Disposition: attachment`, hiệu lực khoảng 900 s. Mỗi lần bấm, trang xin link mới.
 4. Chưa publish thì trả `404`. MinIO lỗi hoặc manifest sai thì trả `503`. File cài đặt không bao giờ đi qua API.
