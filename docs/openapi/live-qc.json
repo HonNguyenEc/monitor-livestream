@@ -1100,6 +1100,71 @@
           "human"
         ]
       },
+      "CartState": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "empty",
+          "missing_items",
+          "unknown"
+        ]
+      },
+      "CartDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CartState"
+              }
+            ]
+          },
+          "count": {
+            "type": "number",
+            "description": "Products in the cart at the last good poll."
+          },
+          "pinned_item_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "pinned_item_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "missing_item_ids": {
+            "description": "In the scheduled item set, not in the cart; meaningful only when `compared` is true, else empty.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "extra_item_ids": {
+            "description": "In the cart, not in the scheduled item set; meaningful only when `compared` is true, else empty.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "compared": {
+            "type": "boolean",
+            "description": "False when the backend had no complete item set to compare with."
+          },
+          "checked_at": {
+            "type": "string",
+            "description": "Time of the last good poll."
+          }
+        },
+        "required": [
+          "state",
+          "count",
+          "pinned_item_id",
+          "pinned_item_name",
+          "missing_item_ids",
+          "extra_item_ids",
+          "compared",
+          "checked_at"
+        ]
+      },
       "ShopRowDto": {
         "type": "object",
         "properties": {
@@ -1123,6 +1188,16 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/LiveKind"
+              }
+            ]
+          },
+          "cart": {
+            "nullable": true,
+            "description": "Cart and pinned product of the live; null when the channel is not checked (Live cart).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CartDto"
               }
             ]
           },
@@ -1211,6 +1286,7 @@
           "source",
           "reason_code",
           "live_kind",
+          "cart",
           "key",
           "platform",
           "label",
@@ -1391,6 +1467,16 @@
               }
             ]
           },
+          "cart": {
+            "nullable": true,
+            "description": "Cart and pinned product of the live; null when the channel is not checked (Live cart).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CartDto"
+              }
+            ]
+          },
           "key": {
             "type": "string"
           },
@@ -1504,6 +1590,7 @@
           "source",
           "reason_code",
           "live_kind",
+          "cart",
           "key",
           "platform",
           "label",
@@ -2177,10 +2264,24 @@
             "nullable": true,
             "description": "What decided `live_kind`: `schedule`, the id of the AI title rule, or `title` when no rule matched."
           },
+          "cart_state": {
+            "nullable": true,
+            "description": "`cart.state` of the channel's row; null when its cart is not checked.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CartState"
+              }
+            ]
+          },
           "url": {
             "type": "string",
             "nullable": true,
             "description": "Signed HTTP-FLV URL of a live shop; it expires, so refresh it when playback fails."
+          },
+          "pinned_item_name": {
+            "type": "string",
+            "nullable": true,
+            "description": "`cart.pinned_item_name` of the channel's row."
           }
         },
         "required": [
@@ -2191,7 +2292,9 @@
           "visible",
           "title",
           "live_kind_by",
-          "url"
+          "cart_state",
+          "url",
+          "pinned_item_name"
         ]
       },
       "WallResponseDto": {

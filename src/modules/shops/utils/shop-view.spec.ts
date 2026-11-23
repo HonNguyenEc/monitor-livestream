@@ -33,6 +33,7 @@ describe('toShopRow', () => {
       title: null,
       live_kind: null,
       live_kind_by: null,
+      cart: null,
     });
   });
 
@@ -66,6 +67,7 @@ describe('toShopRow', () => {
       title: 'POSY LIVE_23.11_AI',
       live_kind: 'ai',
       live_kind_by: 'brand-live-date-ai',
+      cart: null,
     });
   });
 

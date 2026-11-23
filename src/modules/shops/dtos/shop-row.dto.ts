@@ -6,6 +6,7 @@ import { LiveStatus } from '../../../common/enums/live-status.enum';
 import { Platform } from '../../../common/enums/platform.enum';
 import { ReasonCode } from '../../../common/enums/reason-code.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
+import { CartDto } from './cart.dto';
 
 export class ShopRowDto {
   key: string;
@@ -35,4 +36,7 @@ export class ShopRowDto {
   live_kind: LiveKind | null;
   /** What decided `live_kind`: `schedule`, the id of the AI title rule, or `title` when no rule matched. */
   live_kind_by: string | null;
+  /** Cart and pinned product of the live; null when the channel is not checked (Live cart). */
+  @ApiProperty({ type: CartDto, nullable: true })
+  cart: CartDto | null;
 }

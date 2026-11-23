@@ -38,6 +38,7 @@ export function toShopRow(
     title: detection.title,
     live_kind: kind.kind,
     live_kind_by: kind.by,
+    cart: null,
   };
 }
 

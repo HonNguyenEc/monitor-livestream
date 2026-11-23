@@ -23,7 +23,12 @@ export class WallService {
       detector,
       tiles: tiles
         .filter((tile) => tile.live)
-        .map((tile) => ({ ...tile, url: this.detection.streamUrl(tile.key) })),
+        .map((tile) => ({
+          ...tile,
+          url: this.detection.streamUrl(tile.key),
+          cart_state: null,
+          pinned_item_name: null,
+        })),
     };
   }
 
