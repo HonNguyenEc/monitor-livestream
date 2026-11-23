@@ -13,9 +13,18 @@ describe('exitWhenParentGone', () => {
     expect(probe).toHaveBeenCalledWith(42);
     expect(exit).not.toHaveBeenCalled();
     probe.mockImplementation(() => {
-      throw new Error('ESRCH');
+      throw Object.assign(new Error('gone'), { code: 'ESRCH' });
     });
     jest.advanceTimersByTime(PARENT_CHECK_INTERVAL_MS);
     expect(exit).toHaveBeenCalledWith(0);
+  });
+
+  it('stays when the probe is refused, since the parent then exists', () => {
+    const exit = jest.fn();
+    exitWhenParentGone(exit, 42, () => {
+      throw Object.assign(new Error('denied'), { code: 'EPERM' });
+    });
+    jest.advanceTimersByTime(PARENT_CHECK_INTERVAL_MS * 3);
+    expect(exit).not.toHaveBeenCalled();
   });
 });

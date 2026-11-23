@@ -36,14 +36,31 @@ describe('superviseWorker', () => {
     jest.restoreAllMocks();
   });
 
-  it.each([
-    ['a clean exit', 0],
-    ['a taken port', PORT_IN_USE_EXIT_CODE],
-  ])('exits 0 without restarting after %s', (_name, code) => {
-    last().emit('exit', code, null);
+  it('exits 0 without restarting after a clean exit', () => {
+    last().emit('exit', 0, null);
     jest.advanceTimersByTime(WORKER_RESTART_DELAY_MS * 2);
     expect(exit).toHaveBeenCalledWith(0);
     expect(workers).toHaveLength(1);
+  });
+
+  it('retries once after a taken port and exits 0 on the second one in a row', () => {
+    last().emit('exit', PORT_IN_USE_EXIT_CODE, null);
+    expect(exit).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(WORKER_RESTART_DELAY_MS);
+    expect(workers).toHaveLength(2);
+    last().emit('exit', PORT_IN_USE_EXIT_CODE, null);
+    jest.advanceTimersByTime(WORKER_RESTART_DELAY_MS * 2);
+    expect(exit).toHaveBeenCalledWith(0);
+    expect(workers).toHaveLength(2);
+  });
+
+  it('allows a new port retry after the worker ran and crashed', () => {
+    last().emit('exit', PORT_IN_USE_EXIT_CODE, null);
+    jest.advanceTimersByTime(WORKER_RESTART_DELAY_MS);
+    last().emit('exit', 1, null);
+    jest.advanceTimersByTime(WORKER_RESTART_DELAY_MS);
+    last().emit('exit', PORT_IN_USE_EXIT_CODE, null);
+    expect(exit).not.toHaveBeenCalled();
   });
 
   it('restarts after the delay when the worker exits non-zero or by a signal', () => {
