@@ -499,8 +499,8 @@ For a live, the service tells the operator what is in the cart, which product is
 - **State.** `cart.state` is decided by the last good poll:
   - `empty`: the backend said `is_live` with `cart_count` 0 on 2 consecutive polls (the first empty poll alone is `unknown`, which hides the moment right after a live starts or an item set is applied);
   - `missing_items`: `compared` is true, `cart_count` is above 0 and `missing_item_ids` is not empty;
-  - `ok`: `compared` is true, `cart_count` is above 0 and nothing is missing. `extra_item_ids` never changes the state: an operator may add products;
-  - `unknown`: anything else, so no warning is raised on a guess: the first empty poll, a cart that was not compared (`compared: false`), a poll where the backend answered `is_live: false` (the debounce restarts), and a failed poll.
+  - `ok`: `cart_count` is above 0 and not (`compared` is true and `missing_item_ids` is not empty). A cart with products that was not compared (`compared: false`, no complete item set) is `ok`; the admin reads `compared` to say there is no item set to compare with. `extra_item_ids` never changes the state: an operator may add products;
+  - `unknown`: anything else, so no warning is raised on a guess: the first empty poll, a poll where the backend answered `is_live: false` (the debounce restarts), and a failed poll.
 - **Failed poll.** A network error, a `502` from the backend, or a refused or expired backend session does not clear `cart`: the last good values stay, `state` becomes `unknown` and `checked_at` keeps the time of the last good poll, so the admin can show how old the data is. A failure before the first good poll leaves `cart` `null`. The next good poll restores the state. A failed poll does not count towards the 2 empty polls and resets that count.
 - **`compared`.** Copied from the backend. When it is `false`, `missing_item_ids` and `extra_item_ids` are `[]` and must not be read as "nothing is missing".
 - **Item set.** The set compared against is the backend's choice (the brand's active item set, else the set of the brand's latest active schedule holding this session); the service does not choose or send one.
