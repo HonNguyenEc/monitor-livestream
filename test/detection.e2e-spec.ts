@@ -155,6 +155,9 @@ describe('Monitor Livestream detection (e2e)', () => {
         label: expect.any(String),
         live: true,
         visible: true,
+        title: null,
+        live_kind: null,
+        live_kind_by: null,
         url: 'https://cdn.example/live.flv',
       },
     ]);

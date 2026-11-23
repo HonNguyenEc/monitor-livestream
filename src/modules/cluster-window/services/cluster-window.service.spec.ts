@@ -1,6 +1,8 @@
 import { Logger } from '@nestjs/common';
 
+import { liveKind } from '../../../common/live-kind/live-kind';
 import { LiveStatus } from '../../../common/enums/live-status.enum';
+import { BackendSyncStore } from '../../backend';
 import { DetectionStateStore } from '../../detection-state';
 import { LayoutSettings, LayoutSettingsStore } from '../../settings';
 import { DEFAULT_LAYOUT_SETTINGS } from '../../settings/constants/layout-settings.constants';
@@ -41,6 +43,12 @@ class FakeWindow implements ClusterWindowProcess {
   }
 }
 
+/** Brand `on-air` has a schedule on air. */
+const BACKEND = {
+  liveKind: (brandId: string | undefined, title: string | null) =>
+    liveKind(brandId === 'on-air', title),
+} as unknown as BackendSyncStore;
+
 describe('ClusterWindowService', () => {
   let windows: FakeWindow[];
   let saved: LayoutSettings;
@@ -69,6 +77,7 @@ describe('ClusterWindowService', () => {
       },
       settings as unknown as LayoutSettingsStore,
       detection,
+      BACKEND,
     );
   });
   afterEach(() => {
@@ -94,6 +103,21 @@ describe('ClusterWindowService', () => {
       show: true,
       tiles: [{ key: 'a', live: false, caption: expect.stringContaining('chờ live') }],
     });
+  });
+
+  it('badges a tile from the schedule of its brand, else from the title of its live', async () => {
+    service.join('a', 'Shop A', 'on-air');
+    service.join('b', 'Shop B');
+    service.join('c', 'Shop C');
+    detection.update('b', { title: 'Lix Livestream 23.11' });
+    await settle();
+    await settle();
+
+    expect(windows[0].views().at(-1)?.tiles).toMatchObject([
+      { key: 'a', badge: 'AI', badge_ai: true },
+      { key: 'b', badge: 'Người', badge_ai: false },
+      { key: 'c', badge: '', badge_ai: false },
+    ]);
   });
 
   it('opens no window for a joined channel while the settings do not show mpv', async () => {
@@ -310,6 +334,7 @@ describe('ClusterWindowService', () => {
       },
       settings as unknown as LayoutSettingsStore,
       detection,
+      BACKEND,
     );
 
     flaky.join('a', 'Shop A');

@@ -99,7 +99,7 @@ describe('DetectionJobManager', () => {
 
   it('gives a started job a tile of the mpv window, and takes it back when the job ends', async () => {
     await manager.start(local);
-    expect(clusterWindow.join).toHaveBeenCalledWith(local.key, local.label);
+    expect(clusterWindow.join).toHaveBeenCalledWith(local.key, local.label, undefined);
     expect(clusterWindow.leave).not.toHaveBeenCalled();
 
     await manager.stop(local.key);

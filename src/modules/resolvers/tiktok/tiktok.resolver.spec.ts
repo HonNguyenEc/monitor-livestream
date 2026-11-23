@@ -63,7 +63,7 @@ describe('TikTokResolver', () => {
     fetchRoom.mockResolvedValue(liveOriginBoth());
     const result = await resolver.resolve(REQUEST);
     expect(result).toEqual(
-      resolved([FLV_ORIGIN, HLS_ORIGIN], `TikTok room API (origin) ${ROOM_TITLE}`),
+      resolved([FLV_ORIGIN, HLS_ORIGIN], `TikTok room API (origin) ${ROOM_TITLE}`, ROOM_TITLE),
     );
     expect(ytDlpResolve).not.toHaveBeenCalled();
   });
@@ -71,14 +71,14 @@ describe('TikTokResolver', () => {
   it('falls to a lower quality when origin has no URL', async () => {
     fetchRoom.mockResolvedValue(liveFallsToHd());
     expect(await resolver.resolve(REQUEST)).toEqual(
-      resolved([FLV_HD, HLS_HD], `TikTok room API (hd) ${ROOM_TITLE}`),
+      resolved([FLV_HD, HLS_HD], `TikTok room API (hd) ${ROOM_TITLE}`, ROOM_TITLE),
     );
   });
 
   it('accepts an HLS-only stream', async () => {
     fetchRoom.mockResolvedValue(liveOnlyHls());
     expect(await resolver.resolve(REQUEST)).toEqual(
-      resolved([HLS_HD], `TikTok room API (sd) ${ROOM_TITLE}`),
+      resolved([HLS_HD], `TikTok room API (sd) ${ROOM_TITLE}`, ROOM_TITLE),
     );
   });
 

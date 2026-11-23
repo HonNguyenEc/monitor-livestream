@@ -1,3 +1,4 @@
+import { liveKind } from '../../../common/live-kind/live-kind';
 import { JobState } from '../../../common/enums/job-state.enum';
 import { LiveStatus } from '../../../common/enums/live-status.enum';
 import { Platform } from '../../../common/enums/platform.enum';
@@ -13,6 +14,11 @@ const channel = (key: string): Channel => ({
   label: `label ${key}`,
 });
 const channels = ['a', 'b', 'c', 'd'].map(channel);
+/** Brand `on-air` has a schedule on air. */
+const backend = {
+  liveKind: (brandId: string | undefined, title: string | null) =>
+    liveKind(brandId === 'on-air', title),
+};
 
 describe('layoutTiles', () => {
   let store: DetectionStateStore;
@@ -28,7 +34,7 @@ describe('layoutTiles', () => {
     job('a', LiveStatus.NOT_CHECKED, JobState.ERROR);
     job('b', LiveStatus.CHECKING, JobState.STOPPING);
 
-    expect(layoutTiles(channels, store)).toEqual([]);
+    expect(layoutTiles(channels, store, backend)).toEqual([]);
   });
 
   it('lists the tiles in the order their jobs started', () => {
@@ -37,7 +43,7 @@ describe('layoutTiles', () => {
     job('d', LiveStatus.CHECKING, JobState.CHECKING_IMAGE);
     job('b', LiveStatus.LIVE);
 
-    expect(layoutTiles(channels, store).map((tile) => [tile.key, tile.live])).toEqual([
+    expect(layoutTiles(channels, store, backend).map((tile) => [tile.key, tile.live])).toEqual([
       ['c', false],
       ['a', true],
       ['d', false],
@@ -49,6 +55,23 @@ describe('layoutTiles', () => {
     job('gone', LiveStatus.LIVE);
     job('a', LiveStatus.LIVE);
 
-    expect(layoutTiles(channels, store)).toEqual([{ key: 'a', label: 'label a', live: true }]);
+    expect(layoutTiles(channels, store, backend)).toEqual([
+      { key: 'a', label: 'label a', live: true, title: null, live_kind: null, live_kind_by: null },
+    ]);
+  });
+
+  it('labels a tile from the schedule of its brand first, then from its title', () => {
+    job('a', LiveStatus.LIVE);
+    job('b', LiveStatus.LIVE);
+    store.update('a', { title: 'Lix Livestream 23.11' });
+    store.update('b', { title: 'Lix Livestream 23.11' });
+    const scheduled = { ...channel('a'), source: ShopSource.BACKEND, brandId: 'on-air' };
+
+    const tiles = layoutTiles([scheduled, channel('b')], store, backend);
+
+    expect(tiles.map((tile) => [tile.title, tile.live_kind, tile.live_kind_by])).toEqual([
+      ['Lix Livestream 23.11', 'ai', 'schedule'],
+      ['Lix Livestream 23.11', 'human', 'title'],
+    ]);
   });
 });

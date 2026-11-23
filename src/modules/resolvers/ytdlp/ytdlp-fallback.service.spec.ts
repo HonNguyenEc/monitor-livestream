@@ -36,6 +36,7 @@ describe('YtDlpFallback', () => {
       ok: true,
       urls: ['https://a.example/1.flv', 'http://b.example/2.m3u8'],
       detail: 'resolved',
+      title: null,
     });
   });
 

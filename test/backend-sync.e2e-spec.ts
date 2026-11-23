@@ -83,6 +83,9 @@ describe('Backend sync (e2e)', () => {
       live_since: null,
       frame_url: null,
       cookie_set: false,
+      title: null,
+      live_kind: 'ai',
+      live_kind_by: 'schedule',
     });
   });
 

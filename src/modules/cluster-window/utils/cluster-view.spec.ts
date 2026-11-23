@@ -1,3 +1,4 @@
+import { LiveKind } from '../../../common/enums/live-kind.enum';
 import { Detector } from '../../../common/enums/detector.enum';
 import { LayoutSettings } from '../../settings';
 import { DEFAULT_LAYOUT_SETTINGS } from '../../settings/constants/layout-settings.constants';
@@ -9,7 +10,12 @@ const settings = (changes: Partial<LayoutSettings> = {}): LayoutSettings => ({
   show_mpv: true,
   ...changes,
 });
-const tile = (key: string, live: boolean): JoinedTile => ({ key, label: `Shop ${key}`, live });
+const tile = (key: string, live: boolean, kind: LiveKind | null = null): JoinedTile => ({
+  key,
+  label: `Shop ${key}`,
+  live,
+  kind,
+});
 
 describe('clusterView', () => {
   it('puts live tiles first, keeps join order in each group, and captions them as Python does', () => {
@@ -23,6 +29,20 @@ describe('clusterView', () => {
     expect(view.tiles[0].caption).toBe('●  LIVE   Shop b');
     expect(view.tiles[1].caption).toBe('○  chờ live   Shop a');
     expect(view.show).toBe(true);
+  });
+
+  it('badges a tile whose live kind is known', () => {
+    const view = clusterView(
+      [tile('a', true, LiveKind.AI), tile('b', true, LiveKind.HUMAN), tile('c', true)],
+      settings(),
+      SIZE,
+    );
+
+    expect(view.tiles.map((t) => [t.badge, t.badge_ai])).toEqual([
+      ['AI', true],
+      ['Người', false],
+      ['', false],
+    ]);
   });
 
   it('lists only live tiles with live_only', () => {

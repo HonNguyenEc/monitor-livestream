@@ -152,6 +152,7 @@ describe('BackendPlayUrlResolver', () => {
         ok: true,
         urls: [PLAY_URL],
         detail: 'session •••4567 via the backend (Title)',
+        title: 'Title',
       });
       expect(asked()).toEqual(['session-a', 'session-b']);
       expect(store.sessionOf(BRAND)).toMatchObject({

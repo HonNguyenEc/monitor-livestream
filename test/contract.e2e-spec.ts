@@ -42,6 +42,9 @@ const SHOP_ROW_SHAPE = {
   attempts: expect.any(Number),
   reason_code: null,
   cookie_set: expect.any(Boolean),
+  title: null,
+  live_kind: null,
+  live_kind_by: null,
 };
 
 const BACKEND_STATUS_SHAPE = {
@@ -475,7 +478,15 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
       const wall = (await call('GET', '/wall')).json();
 
       expect(layout.tiles).toEqual([
-        { key: KNOWN_SHOP, label: expect.any(String), live: true, visible: true },
+        {
+          key: KNOWN_SHOP,
+          label: expect.any(String),
+          live: true,
+          visible: true,
+          title: null,
+          live_kind: null,
+          live_kind_by: null,
+        },
       ]);
       expect(wall.tiles).toEqual([{ ...layout.tiles[0], url: null }]);
     });

@@ -112,9 +112,9 @@ describe('DetectionJob', () => {
     expect(resolve).toHaveBeenCalledTimes(2);
   });
 
-  it('is live while the detector sees frames, with the frame recorded', async () => {
+  it('is live while the detector sees frames, with the frame and the title of the live recorded', async () => {
     const { job, store, resolve, detect } = begin();
-    resolve.mockResolvedValue(resolved([STREAM], 'ok'));
+    resolve.mockResolvedValue(resolved([STREAM], 'ok', 'POSY LIVE_23.11_AI'));
     detect.mockImplementation(async ({ report, signal }) => {
       report.checking();
       expect(store.get(tiktok.key)).toMatchObject({ jobState: JobState.CHECKING_IMAGE });
@@ -133,6 +133,7 @@ describe('DetectionJob', () => {
       framePath: FRAME_PATH,
       frameAtMs: expect.any(Number),
       liveSince: expect.any(String),
+      title: 'POSY LIVE_23.11_AI',
     });
     expect(detect.mock.calls[0][0]).toMatchObject({ url: STREAM, framePath: FRAME_PATH });
   });
