@@ -156,7 +156,7 @@ Every non-2xx response has the same envelope as livestream-backend, so `getDetai
 | `platform`  | `tiktok`, `shopee`                                                                                                                                                                  |
 | `source`    | `manual` (row of the backend channel table), `brand_tiktok` (TikTok channel derived from a brand's `tiktok_configs`, read-only), `backend` (Shopee Open API brand synced from livestream-backend); `local` is gone                                                                                  |
 | `status`    | `live`, `offline` (platform says not live), `unknown` (could not tell), `no_signal` (stream opened but no frames), `checking` (job running, no verdict yet), `not_checked` (no job) |
-| `job_state` | `stopped`, `retrying`, `checking_image`, `playing`, `stopping`, `error`                                                                                                             |
+| `job_state` | `stopped`, `retrying`, `waiting` (sleeping until `next_check_at` after the platform said not live), `checking_image`, `playing`, `stopping`, `error`                                                                                                             |
 | `reason_code` | `not_live`, `no_stream_url`, `cookie_missing`, `cookie_invalid`, `cookie_store_unreadable`, `seller_center_no_access`, `invalid_live_url`, `missing_user_id`, `lookup_failed`, `platform_unreachable`, `backend_not_connected`, `backend_error`, `unsupported`, `tool_missing`, `player_failed`, `no_frames`, `internal_error` (see Detection behaviour) |
 | `detector`  | `mpv`, `ffmpeg`                                                                                                                                                                     |
 | `live_kind` | `ai` (our AI avatar hosts the live), `human` |
@@ -199,6 +199,7 @@ ShopRow = {
   status: Status; job_state: JobState; attempts: number; message: string | null;
   reason_code: ReasonCode | null;   // why the channel is not live; null when there is nothing to explain (set by detection while a job runs or ended in error)
   checked_at: string | null; live_since: string | null;
+  next_check_at: string | null; // ISO time of the next attempt while job_state is `waiting`; null in every other state
   frame_url: string | null;   // path from the host root, e.g. /api/v1/shops/<key>/frame?t=<ms>; null until the first frame
   cookie_set: boolean;        // manual Shopee rows: a Seller Center cookie is stored on this machine for the row's shopee_user_id; false for every other row
   title: string | null;       // title of the live the running job last resolved (one line, at most 200 characters); null without a job, before its first resolve, for a stream found by yt-dlp, and after the job finds the channel not live (the title is that of the live now)
@@ -287,7 +288,7 @@ This section is the target behaviour of real detection. It matches the Python to
 
 - One job per channel key. `POST /shops/:key/detection/start` creates it (`job_state: retrying`, `attempts: 0`) or, when one is already running, answers its current state without starting a second job.
 - Each attempt resolves a stream URL, then checks that real frames arrive. A new attempt rebuilds the resolve request, so a cookie saved after the job started is used by the next attempt.
-- `job_state` moves `retrying` (resolving) -> `checking_image` (player or FFmpeg opened the stream, waiting for frames, at most 20 s) -> `playing` (frames seen; frames are checked again every 30 s). A stream that stalls, a closed player or an expired URL goes back to `retrying`, so the next live is caught.
+- `job_state` moves `retrying` (resolving) -> `waiting` (only after an `offline` verdict, until `next_check_at`, then back to `retrying`) -> `checking_image` (player or FFmpeg opened the stream, waiting for frames, at most 20 s) -> `playing` (frames seen; frames are checked again every 30 s). A stream that stalls, a closed player or an expired URL goes back to `retrying`, so the next live is caught.
 - `POST /shops/:key/detection/stop` ends the job (`stopping`, then `stopped`) and kills the player or FFmpeg it started. It works by key even when the channel is no longer in the channel list, and answers `stopped` for a key without a job; it never answers `404 SHOP_NOT_FOUND`.
 - A job that cannot start its tool (player or FFmpeg not found, player failed to launch) ends in `job_state: error` with a `reason_code` (`tool_missing`, `player_failed`) and stops retrying; starting it again retries.
 - The player is mpv.exe, or mpvnet.exe when only that is installed. A launched mpvnet needs `--process-instance=multi`, or it hands the URL to a window that already exists and the channel's own window never opens; every player gets its own `--config-dir` under the service's `runtime` folder.
@@ -307,6 +308,25 @@ Some outcomes record **no verdict**, as in the Python tool: a playing stream tha
 Every verdict except `live` counts as a miss, failed resolves included. A channel that was `live` keeps reporting `live` until it has 2 consecutive misses; the 2nd miss reports the new verdict. A `live` verdict resets the miss count. `live_since` is set when the status becomes `live` and cleared when it leaves it.
 
 While no job runs, `status` is `not_checked` and `checked_at`, `live_since` and `message` are null. While a job runs and has no verdict yet, `status` is `checking`. A job in `error` reports `not_checked`.
+
+### Detection timing
+
+The wait after an attempt depends on what it found. After an `offline` verdict outside a schedule window the wait grows with each consecutive `offline` verdict; every other outcome keeps its own delay.
+
+| `offline` in a row | TikTok | Shopee |
+| --- | --- | --- |
+| 1st | 20 s | 60 s |
+| 2nd | 20 s | 120 s |
+| 3rd | 20 s | 300 s |
+| 4th | 60 s | 300 s |
+| 5th | 120 s | 300 s |
+| 6th and later | 300 s | 300 s |
+
+Other outcomes keep their delay: another failed resolve 5 s (TikTok) or 15 s (Shopee), `no_signal` 3 s, an unexpected exception as under Unlike the Python tool.
+
+- The count goes back to zero when the channel is observed `live`, while the channel's brand has an on-air schedule (the same signal as the live kind; the wait is then always the 1st delay), and when the job restarts. A failed resolve that is not `offline` neither advances nor resets it.
+- A long wait is slept in chunks of the 1st delay and ends early when the brand goes on air or the job stops, so a schedule that starts is not missed.
+- While the job sleeps after an `offline` verdict, `job_state` is `waiting` and `next_check_at` is the time the wait ends. `next_check_at` is cleared when the next attempt starts or the job ends. `attempts` still counts attempts.
 
 ### Unlike the Python tool
 
@@ -332,7 +352,7 @@ Wait before the next attempt, by platform (a backend channel counts as `shopee`)
 
 | After                                      | tiktok | shopee |
 | ------------------------------------------ | ------ | ------ |
-| `offline` verdict (platform says not live) | 20 s   | 60 s   |
+| `offline` verdict (platform says not live) | 20 s, longer in a row (Detection timing) | 60 s, longer in a row |
 | any other failed resolve                   | 5 s    | 15 s   |
 | `no_signal` (opened, no frames)            | 3 s    | 3 s    |
 | frames lost or the player exited           | 3 s    | 3 s    |
@@ -456,7 +476,7 @@ AI title rules (case-insensitive, after trimming and collapsing whitespace); eac
 
 ### Wall tile rule
 
-As in the Python tool, a channel has a wall tile only while its job runs (`retrying`, `checking_image` or `playing`). A channel without a running job is not in `tiles` of `GET /settings/layout` or `GET /wall`. Live channels come first, then the others in the order their jobs started; with `live_only`, only live ones are listed. A tile of a channel that no longer exists is not listed.
+As in the Python tool, a channel has a wall tile only while its job runs (`retrying`, `waiting`, `checking_image` or `playing`). A channel without a running job is not in `tiles` of `GET /settings/layout` or `GET /wall`. Live channels come first, then the others in the order their jobs started; with `live_only`, only live ones are listed. A tile of a channel that no longer exists is not listed.
 
 ### Wall
 
@@ -492,6 +512,8 @@ Frontend setup the consumer adds:
 All pages sit under one parent nav item, "Monitor Livestream", and are open to any logged-in user (not `superAdminRoute`).
 
 ## Changelog
+
+- v1 + offline back-off: `JobState` gains `waiting` and `ShopRow` (so `ShopDetail`) gains `next_check_at` (ISO string or null). A job that waits after an `offline` verdict reports `waiting` instead of `retrying`; the wait grows 20 s / 60 s / 120 s / 300 s (TikTok) and 60 s / 120 s / 300 s (Shopee) while the channel is outside its schedule window (Detection timing). Regenerate the consumer types.
 
 - v1 + channel table: a failed channel read no longer blocks brands and board; the live kind follows the brand schedule of any channel; channels come from livestream-backend (`GET /live-qc/channels`, read with the brands) instead of `shops.json`, which is no longer read; the last good list and its owner `user_id` are cached in memory and in `channels.json`, kept across a forget and cleared by a push of another user. `ShopRow.source` becomes `manual` | `brand_tiktok` | `backend` (`local` removed), `ShopRow` gains `channel_id`, `ShopDetail.config` loses `live_url`. Keys: `tiktok_<username>`, manual Shopee `shopee_<shopee_user_id>`, Shopee Open API unchanged. `POST /shops`, `PUT /shops/:key` and `DELETE /shops/:key` are removed; `POST /shopee/seller-account` is new (cookie at most 4096 characters; validates with Seller Center, stores the cookie on this machine, returns the account). New code `502 SELLER_CENTER_UNAVAILABLE`; `SHOPS_FILE_UNREADABLE`, `SHOP_ALREADY_EXISTS` and `BACKEND_SHOP_READ_ONLY` are no longer returned. `docs/openapi/live-qc.json` follows in the implementation commit. Regenerate the consumer types then.
 - v1: all endpoints above. `/health` is real; every other endpoint returns sample data.
