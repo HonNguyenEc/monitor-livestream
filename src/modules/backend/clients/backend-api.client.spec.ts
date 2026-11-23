@@ -89,6 +89,28 @@ describe('BackendApiClient.sessionCart', () => {
     await expect(client.sessionCart('b', 'SPIM-1')).resolves.toBe(SESSION_NOT_CHECKABLE);
   });
 
+  it('reads the cart by shop id and treats 404 and 409 as not checkable', async () => {
+    get.mockResolvedValueOnce({ is_live: true, cart_count: 1 });
+    await client.shopSessionCart(77, '123');
+    expect(get).toHaveBeenCalledWith(
+      '/live-qc/session_cart',
+      { shop_id: '77', session_id: '123' },
+      undefined,
+      undefined,
+    );
+    for (const status of [400, 403, 404, 409]) {
+      get.mockRejectedValueOnce(new BackendRequestError('x', status));
+      await expect(client.shopSessionCart(77, '1')).resolves.toBe(SESSION_NOT_CHECKABLE);
+    }
+    get.mockRejectedValueOnce(new BackendRequestError('x', 502));
+    await expect(client.shopSessionCart(77, '1')).rejects.toBeInstanceOf(BackendRequestError);
+  });
+
+  it('keeps a 404 a failed poll on the brand route', async () => {
+    get.mockRejectedValue(new BackendRequestError('x', 404));
+    await expect(client.sessionCart('b', '1')).rejects.toBeInstanceOf(BackendRequestError);
+  });
+
   it.each([401, 502, 0])('lets a %i fail the poll', async (status) => {
     get.mockRejectedValue(new BackendRequestError('x', status));
 

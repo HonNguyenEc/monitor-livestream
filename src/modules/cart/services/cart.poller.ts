@@ -7,18 +7,18 @@ import { CartTarget } from '../models/cart-target.model';
 import { CartTrack, LiveCart, NO_CART_TRACK } from '../models/live-cart.model';
 import { afterFailedPoll, afterPoll } from '../utils/cart-track';
 
-interface Entry extends CartTarget {
+type Entry = CartTarget & {
   epoch: number;
   track: CartTrack;
-  /** The backend refused this session id (400 or 403): no more polls until the id changes or the live restarts. */
+  /** The backend refused this session id (400, 403, or 404/409 by shop): no more polls until the id changes or the live restarts. */
   notCheckable: boolean;
   timer: NodeJS.Timeout;
   abort: AbortController;
   polling: boolean;
-}
+};
 
 /**
- * Polls the backend session cart of each live Shopee Open API channel, one timer per channel
+ * Polls the backend session cart of each live Shopee channel it is told about, one timer per channel
  * key, and keeps the last result in memory. A detection job tells it where a live is (`track`)
  * and where it ended (`drop`); reading never polls.
  */
@@ -43,7 +43,12 @@ export class CartPoller implements OnModuleDestroy {
   /** The channel is live in `target`: polls it at once, then every interval. A known target changes nothing; a new session id starts afresh. */
   track(key: string, target: CartTarget): void {
     const known = this.entries.get(key);
-    if (known && known.brandId === target.brandId && known.sessionId === target.sessionId) {
+    if (
+      known &&
+      known.brandId === target.brandId &&
+      known.shopId === target.shopId &&
+      known.sessionId === target.sessionId
+    ) {
       return;
     }
     this.drop(key);
@@ -75,11 +80,7 @@ export class CartPoller implements OnModuleDestroy {
     if (entry.epoch !== this.backend.epoch) return this.drop(key);
     entry.polling = true;
     try {
-      const answer = await this.backend.sessionCart(
-        entry.brandId,
-        entry.sessionId,
-        entry.abort.signal,
-      );
+      const answer = await this.backend.sessionCart(entry, entry.abort.signal);
       if (this.entries.get(key) !== entry || entry.epoch !== this.backend.epoch) return;
       if (answer === SESSION_NOT_CHECKABLE) {
         entry.notCheckable = true;

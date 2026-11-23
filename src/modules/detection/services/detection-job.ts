@@ -53,8 +53,8 @@ export class DetectionJob {
   private readonly key: string;
   private readonly platform: Platform;
   private readonly startEpoch: number | null;
-  /** The brand its live cart is read from: a Shopee Open API channel's own, or the brand of a manual Shopee row. */
-  private readonly cartBrandId: string | undefined;
+  /** Who its live cart is read for: a Shopee Open API channel's brand, or the shop of a manual Shopee row. */
+  private readonly cartOwner: CartOwner | undefined;
   private verdict: VerdictState = NO_VERDICT;
   private attempts = 0;
   private cookieMisses = 0;
@@ -87,12 +87,7 @@ export class DetectionJob {
     this.platform = channel.platform;
     this.brandId = channel.scheduleBrandId;
     this.startEpoch = channel.source === ShopSource.BACKEND ? ctx.loginEpoch() : null;
-    this.cartBrandId =
-      channel.source === ShopSource.BACKEND
-        ? channel.brandId
-        : channel.source === ShopSource.MANUAL && channel.platform === Platform.SHOPEE
-          ? channel.scheduleBrandId
-          : undefined;
+    this.cartOwner = cartOwnerOf(channel);
   }
 
   /** Settles when the loop is over and it has asked for the processes it started to be killed. Never rejects. */
@@ -350,15 +345,25 @@ export class DetectionJob {
 
   /** The cart is read while the job sees the live and holds the session id that resolved it. */
   private syncCart(snapshot: DetectionSnapshot): void {
-    if (this.cartBrandId === undefined) return;
+    if (!this.cartOwner) return;
     const live =
       snapshot.status === LiveStatus.LIVE && isJobRunning(snapshot) && !this.loginEnded();
     if (live && this.sessionId) {
-      this.ctx.cart.track(this.key, { brandId: this.cartBrandId, sessionId: this.sessionId });
+      this.ctx.cart.track(this.key, { ...this.cartOwner, sessionId: this.sessionId });
     } else {
       this.ctx.cart.drop(this.key);
     }
   }
+}
+
+type CartOwner = { brandId: string } | { shopId: number };
+
+function cartOwnerOf(channel: Channel): CartOwner | undefined {
+  if (channel.source === ShopSource.BACKEND) {
+    return channel.brandId === undefined ? undefined : { brandId: channel.brandId };
+  }
+  const manualShopee = channel.source === ShopSource.MANUAL && channel.platform === Platform.SHOPEE;
+  return manualShopee && channel.shopId !== undefined ? { shopId: channel.shopId } : undefined;
 }
 
 function miss(status: Observation['status'], reasonCode: ReasonCode): ResolveStep {

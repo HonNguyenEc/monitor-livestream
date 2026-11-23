@@ -139,21 +139,30 @@ describe('DetectionJob', () => {
       expect(manual.cart.track).not.toHaveBeenCalled();
     });
 
-    it('tracks a live manual Shopee channel with a brand, but not a TikTok one', async () => {
-      const branded: Channel = { ...shopee, scheduleBrandId: 'brand-9' };
+    it('tracks a live manual Shopee channel by shop id, but not one without or a TikTok one', async () => {
+      const branded: Channel = { ...shopee, shopId: 55, scheduleBrandId: 'brand-9' };
       const withBrand = begin(branded);
       withBrand.resolve.mockResolvedValue(resolved([STREAM], 'ok', 'T', '123456'));
       liveDetector(withBrand);
       withBrand.job.start();
       await advance(0);
       expect(withBrand.cart.track).toHaveBeenCalledWith(branded.key, {
-        brandId: 'brand-9',
+        shopId: 55,
         sessionId: '123456',
       });
       withBrand.job.stop();
       await withBrand.job.finished;
 
-      const tiktokBranded = begin({ ...tiktok, scheduleBrandId: 'brand-9' });
+      const noShop = begin({ ...shopee, scheduleBrandId: 'brand-9' });
+      noShop.resolve.mockResolvedValue(resolved([STREAM], 'ok', 'T', '123456'));
+      liveDetector(noShop);
+      noShop.job.start();
+      await advance(0);
+      expect(noShop.cart.track).not.toHaveBeenCalled();
+      noShop.job.stop();
+      await noShop.job.finished;
+
+      const tiktokBranded = begin({ ...tiktok, shopId: 55 });
       tiktokBranded.resolve.mockResolvedValue(resolved([STREAM], 'ok', 'T', '123456'));
       liveDetector(tiktokBranded);
       tiktokBranded.job.start();

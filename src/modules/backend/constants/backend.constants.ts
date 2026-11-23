@@ -49,6 +49,8 @@ export const playUrlPath = (brandId: string): string =>
 
 export const sessionCartPath = (brandId: string): string =>
   `/brands/${encodeURIComponent(brandId)}/livestream/session_cart`;
+export const SHOP_SESSION_CART_PATH = '/live-qc/session_cart';
+export const SHOP_ID_PARAM = 'shop_id';
 
 // Shown on the shop detail: which session the last play_url answer was about.
 export const SESSION_SOURCE_SCHEDULE = 'theo lịch';

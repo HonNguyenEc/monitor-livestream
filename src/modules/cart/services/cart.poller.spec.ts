@@ -50,7 +50,10 @@ describe('CartPoller', () => {
     await tick(0);
 
     expect(sessionCart).toHaveBeenCalledTimes(1);
-    expect(sessionCart).toHaveBeenCalledWith('brand-1', 'session-1', expect.any(AbortSignal));
+    expect(sessionCart).toHaveBeenCalledWith(
+      expect.objectContaining(TARGET),
+      expect.any(AbortSignal),
+    );
     expect(poller.get(KEY)).toMatchObject({ state: CartState.OK, count: 2 });
     await tick();
     await tick();
@@ -145,7 +148,7 @@ describe('CartPoller', () => {
 
   it('drop clears the timer, aborts the call in flight and forgets the cart', async () => {
     let signal: AbortSignal | undefined;
-    sessionCart.mockImplementation((_brand: string, _session: string, given: AbortSignal) => {
+    sessionCart.mockImplementation((_target: unknown, given: AbortSignal) => {
       signal = given;
       return new Promise(() => undefined);
     });

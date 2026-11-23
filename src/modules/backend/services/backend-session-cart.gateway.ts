@@ -19,10 +19,12 @@ export class BackendSessionCartGateway {
 
   /** Throws BackendAuthError or BackendRequestError; see BackendApiClient.sessionCart. */
   sessionCart(
-    brandId: string,
-    sessionId: string,
+    target: { brandId?: string; shopId?: number; sessionId: string },
     signal?: AbortSignal,
   ): Promise<SessionCartResult> {
-    return this.api.sessionCart(brandId, sessionId, signal);
+    const { brandId, shopId, sessionId } = target;
+    return shopId === undefined
+      ? this.api.sessionCart(brandId as string, sessionId, signal)
+      : this.api.shopSessionCart(shopId, sessionId, signal);
   }
 }
