@@ -1,5 +1,3 @@
-import { Logger } from '@nestjs/common';
-
 import { ErrorCode } from '../../../common/constants/error-codes.constants';
 import { DomainException } from '../../../common/exceptions/domain.exception';
 import { CookieRepository } from '../repositories/cookie.repository';
@@ -32,55 +30,27 @@ describe('ShopCookieService', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it('undo restores the previous value, or removes a new entry', async () => {
-    load.mockResolvedValueOnce({ '1': 'old' });
-    const replaced = await service.remember('new', 1);
-    load.mockResolvedValueOnce({ '1': 'new' });
-    await replaced.undo();
-    expect(save).toHaveBeenLastCalledWith({ '1': 'old' });
+  it('remember replaces the cookie of that user id and keeps the others', async () => {
+    load.mockResolvedValue({ '1': 'old', '2': 'other' });
 
-    load.mockResolvedValueOnce({});
-    const added = await service.remember('new', 2);
-    load.mockResolvedValueOnce({ '2': 'new' });
-    await added.undo();
-    expect(save).toHaveBeenLastCalledWith({});
+    await service.remember('new', 1);
+
+    expect(save).toHaveBeenCalledWith({ '1': 'new', '2': 'other' });
   });
 
-  it('undo puts back the stored value as it was, even when it is not a string', async () => {
-    load.mockResolvedValueOnce({ '1': { raw: true } });
-    const remembered = await service.remember('new', 1);
-    load.mockResolvedValueOnce({ '1': 'new' });
+  it('remember keeps two saves made together', async () => {
+    const stored: Record<string, unknown> = {};
+    load.mockImplementation(async () => {
+      await Promise.resolve();
+      return { ...stored };
+    });
+    save.mockImplementation((cookies: Record<string, unknown>) => {
+      Object.assign(stored, cookies);
+      return Promise.resolve();
+    });
 
-    await remembered.undo();
+    await Promise.all([service.remember('a', 1), service.remember('b', 2)]);
 
-    expect(save).toHaveBeenLastCalledWith({ '1': { raw: true } });
-  });
-
-  it('forgetUnused swallows a failed write: the shop change is already saved', async () => {
-    load.mockResolvedValue({ '1': 'c' });
-    save.mockRejectedValue(Object.assign(new Error('locked'), { code: 'EPERM' }));
-
-    await expect(service.forgetUnused(1, [])).resolves.toBeUndefined();
-    expect(save).toHaveBeenCalledTimes(1);
-  });
-
-  it('undo logs the error name and code, never a value, and does not throw', async () => {
-    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    load.mockResolvedValueOnce({ '1': 'secret-old' });
-    const remembered = await service.remember('secret-new', 1);
-    load.mockRejectedValueOnce(Object.assign(new Error('secret-new'), { code: 'EPERM' }));
-
-    await expect(remembered.undo()).resolves.toBeUndefined();
-
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/Error EPERM$/));
-    warn.mockRestore();
-  });
-
-  it('forgetUnused keeps a cookie another shop still uses', async () => {
-    load.mockResolvedValue({ '1': 'c' });
-
-    await service.forgetUnused(1, [{ user_id: 1 }]);
-
-    expect(save).not.toHaveBeenCalled();
+    expect(stored).toEqual({ '1': 'a', '2': 'b' });
   });
 });

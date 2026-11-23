@@ -5,6 +5,7 @@ import { createDataDir, removeDataDir } from './helpers/data-dir';
 import { hang } from './helpers/frame-grabs';
 import { callApi } from './helpers/http';
 import { pollUntil } from './helpers/poll-until';
+import { channelsFile, tiktokRow } from './helpers/channel-rows';
 
 const SHOPS = ['tiktok_first_shop', 'tiktok_second_shop'];
 const STREAM_RUN = {
@@ -29,12 +30,7 @@ describe('Monitor Livestream grid layout (e2e)', () => {
   async function startJobs(layout: Record<string, unknown>): Promise<void> {
     dataDir = await createDataDir({
       'mpv_layout.json': { detector: 'ffmpeg', ...layout },
-      'shops.json': {
-        shops: [
-          { platform: 'tiktok', username: 'first_shop' },
-          { platform: 'tiktok', username: 'second_shop' },
-        ],
-      },
+      'channels.json': channelsFile([tiktokRow('first_shop'), tiktokRow('second_shop')]),
     });
     app = await createTestApp({
       dataDir,

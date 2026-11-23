@@ -31,7 +31,8 @@ const PID = 4242;
 const channel: Channel = {
   key: 'tiktok_a',
   platform: Platform.TIKTOK,
-  source: ShopSource.LOCAL,
+  source: ShopSource.MANUAL,
+  channelId: null,
   label: 'Shop A',
 };
 

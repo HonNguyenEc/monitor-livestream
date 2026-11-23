@@ -9,7 +9,7 @@ import { readJsonObject, writeJsonFileAtomic } from '../../../common/fs/json-fil
 import { NotJsonObjectError } from '../../../common/fs/not-json-object.error';
 import { DATA_DIR } from '../../../config/data-dir.module';
 import { COOKIES_FILE, COOKIES_FILE_INDENT } from '../constants/shops.constants';
-import { CookieStore } from '../models/shop-record.model';
+import { CookieStore } from '../models/cookie-store.model';
 
 /** shopee_cookies.json: one Seller Center cookie per Shopee user_id. Never log its values. */
 @Injectable()

@@ -14,6 +14,8 @@ export const REFRESH_PATH = '/auth/refresh';
 export const NO_HTTP_STATUS = 0;
 
 export const SESSION_FILE = 'backend_session.json';
+export const CHANNELS_FILE = 'channels.json';
+export const CHANNELS_FILE_INDENT = 2;
 // Indentation of backend_session.json, kept readable by hand.
 export const SESSION_FILE_INDENT = 2;
 
@@ -39,6 +41,7 @@ export const RETRY_AFTER_HEADER = 'retry-after';
 
 export const BRANDS_PATH = '/brands';
 export const BOARD_PATH = '/live-monitor/board';
+export const CHANNELS_PATH = '/live-qc/channels';
 export const BOARD_DATE_PARAM = 'date';
 export const PLAY_URL_SESSION_PARAM = 'session_id';
 export const playUrlPath = (brandId: string): string =>
@@ -57,6 +60,7 @@ export const SESSION_HINT_MAX_LENGTH = 256;
 
 export const MSG_BRANDS = 'Brands answer is not a list of objects';
 export const MSG_BRAND_ID = 'Brand without an id';
+export const MSG_CHANNELS = 'Channels answer is not an object with a list of rows';
 export const MSG_BOARD = 'Board answer is not an object with a list of rows';
 export const MSG_PLAY_URL = 'play_url answer is not an object';
 

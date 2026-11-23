@@ -4,7 +4,9 @@ import { DomainException } from '../../../common/exceptions/domain.exception';
 import { SellerCenterClient } from '../../shopee/clients/seller-center.client';
 import { SellerCenterUnavailableError } from '../../shopee/errors/seller-center-unavailable.error';
 import { SellerAccount } from '../../shopee/models/seller-account.model';
+import { ErrorCode } from '../../../common/constants/error-codes.constants';
 import { extractSellerCookie, SellerAccountService } from './seller-account.service';
+import { ShopCookieService } from './shop-cookie.service';
 
 const ACCOUNT: SellerAccount = { user_id: 11, shop_id: 22, username: 'seller' };
 
@@ -47,39 +49,62 @@ describe('extractSellerCookie with characters a header cannot carry', () => {
   });
 });
 
-describe('SellerAccountService', () => {
+describe('SellerAccountService.register', () => {
   const account = jest.fn<Promise<SellerAccount | null>, [string]>();
-  const service = new SellerAccountService({ account } as unknown as SellerCenterClient);
+  const remember = jest.fn<Promise<void>, [string, number]>();
+  const service = new SellerAccountService(
+    { account } as unknown as SellerCenterClient,
+    { remember } as unknown as ShopCookieService,
+  );
 
-  beforeEach(() => account.mockReset());
+  beforeEach(() => {
+    account.mockReset();
+    remember.mockReset().mockResolvedValue();
+  });
 
-  it('verifies the extracted cookie, never the pasted header', async () => {
+  it('checks and stores the extracted cookie, never the pasted header, and returns the account', async () => {
     account.mockResolvedValue(ACCOUNT);
 
-    expect(await service.verify('a=1; SPC_SC_SESSION=x; b=2')).toEqual({
-      cookie: 'SPC_SC_SESSION=x',
-      account: ACCOUNT,
+    expect(await service.register('a=1; SPC_SC_SESSION=x; b=2')).toEqual({
+      user_id: 11,
+      shop_id: 22,
+      username: 'seller',
+      name: 'seller',
     });
     expect(account).toHaveBeenCalledWith('SPC_SC_SESSION=x');
+    expect(remember).toHaveBeenCalledWith('SPC_SC_SESSION=x', 11);
+  });
+
+  it('names the account by its user id when Seller Center gives no username', async () => {
+    account.mockResolvedValue({ ...ACCOUNT, username: '' });
+
+    expect(await service.register('SPC_SC_SESSION=x')).toMatchObject({ username: '', name: '11' });
   });
 
   it('lets a programming error through instead of calling it an outage', async () => {
     account.mockRejectedValue(new TypeError('bug'));
 
-    await expect(service.verify('SPC_SC_SESSION=x')).rejects.toThrow(TypeError);
+    await expect(service.register('SPC_SC_SESSION=x')).rejects.toThrow(TypeError);
+    expect(remember).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['a rejected cookie', (): unknown => account.mockResolvedValue(null), /từ chối cookie/],
-    [
-      'an unreachable Seller Center',
-      (): unknown => account.mockRejectedValue(new SellerCenterUnavailableError('down')),
-      /Không kết nối được/,
-    ],
-  ])('turns %s into BAD_REQUEST', async (_case, arrange, message) => {
-    arrange();
+  it('refuses a rejected cookie with BAD_REQUEST and stores nothing', async () => {
+    account.mockResolvedValue(null);
 
-    await expect(service.verify('SPC_SC_SESSION=x')).rejects.toThrow(message);
+    await expect(service.register('SPC_SC_SESSION=x')).rejects.toMatchObject({
+      code: ErrorCode.BAD_REQUEST,
+      message: expect.stringMatching(/từ chối cookie/) as string,
+    });
+    expect(remember).not.toHaveBeenCalled();
+  });
+
+  it('maps an unreachable Seller Center to SELLER_CENTER_UNAVAILABLE and stores nothing', async () => {
+    account.mockRejectedValue(new SellerCenterUnavailableError('down'));
+
+    await expect(service.register('SPC_SC_SESSION=x')).rejects.toMatchObject({
+      code: ErrorCode.SELLER_CENTER_UNAVAILABLE,
+    });
+    expect(remember).not.toHaveBeenCalled();
   });
 
   it('logs a masked reason with the network code and never the cookie', async () => {
@@ -89,7 +114,7 @@ describe('SellerAccountService', () => {
     });
     account.mockRejectedValue(new SellerCenterUnavailableError('down', { cause }));
 
-    await expect(service.verify('SPC_SC_SESSION=hunter2')).rejects.toThrow(DomainException);
+    await expect(service.register('SPC_SC_SESSION=hunter2')).rejects.toThrow(DomainException);
 
     const logged = String(warn.mock.calls[0][0]);
     expect(logged).toContain('ECONNRESET');
@@ -97,48 +122,12 @@ describe('SellerAccountService', () => {
     warn.mockRestore();
   });
 
-  it('fills user_id, shop_id and a default name from the account', () => {
-    const shop: Record<string, unknown> = { platform: 'shopee', shop_id: 5 };
+  it('does not store a cookie the cookie file cannot take', async () => {
+    account.mockResolvedValue(ACCOUNT);
+    remember.mockRejectedValue(new DomainException(ErrorCode.COOKIES_FILE_UNREADABLE, 'x'));
 
-    service.applyAccount(shop, ACCOUNT);
-
-    expect(shop).toEqual({ platform: 'shopee', user_id: 11, shop_id: 22, name: 'seller' });
-  });
-
-  it('keeps a typed name and falls back to the user_id when the account has no username', () => {
-    const named: Record<string, unknown> = { name: 'mine' };
-    const unnamed: Record<string, unknown> = {};
-
-    service.applyAccount(named, ACCOUNT);
-    service.applyAccount(unnamed, { user_id: 11, shop_id: null, username: '' });
-
-    expect(named.name).toBe('mine');
-    expect(unnamed).toEqual({ user_id: 11, name: '11' });
-  });
-
-  it('rejects a typed user_id of another account', () => {
-    expect(() => service.applyAccount({ user_id: 99 }, ACCOUNT)).toThrow(/không khớp user_id 99/);
-  });
-
-  describe('without a new cookie', () => {
-    const stored = { platform: 'shopee', name: 'old', user_id: '11' };
-
-    it('keeps the stored account and defaults a cleared name to the user_id', () => {
-      const shop: Record<string, unknown> = { platform: 'shopee' };
-
-      service.keepStoredAccount(shop, stored, { '11': 'SPC_SC_SESSION=x' });
-
-      expect(shop).toEqual({ platform: 'shopee', user_id: 11, name: '11' });
-    });
-
-    it('needs a stored cookie', () => {
-      expect(() => service.keepStoredAccount({}, stored, {})).toThrow(/Thiếu cookie/);
-    });
-
-    it('refuses to change the user_id', () => {
-      expect(() =>
-        service.keepStoredAccount({ user_id: 12 }, stored, { '11': 'SPC_SC_SESSION=x' }),
-      ).toThrow(/Đổi user_id/);
+    await expect(service.register('SPC_SC_SESSION=x')).rejects.toMatchObject({
+      code: ErrorCode.COOKIES_FILE_UNREADABLE,
     });
   });
 });

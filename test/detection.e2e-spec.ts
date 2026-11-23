@@ -6,6 +6,7 @@ import { createDataDir, removeDataDir } from './helpers/data-dir';
 import { Grab, hang, JPEG, writeFrame } from './helpers/frame-grabs';
 import { callApi, expectError } from './helpers/http';
 import { pollUntil } from './helpers/poll-until';
+import { channelsFile, tiktokRow } from './helpers/channel-rows';
 
 const SHOP = 'tiktok_sample_shop';
 const STREAM_RUN = {
@@ -23,7 +24,7 @@ describe('Monitor Livestream detection (e2e)', () => {
   beforeEach(async () => {
     dataDir = await createDataDir({
       'mpv_layout.json': { detector: 'ffmpeg' },
-      'shops.json': { shops: [{ platform: 'tiktok', username: 'sample_shop' }] },
+      'channels.json': channelsFile([tiktokRow('sample_shop')]),
     });
   });
   afterEach(async () => {
@@ -115,19 +116,6 @@ describe('Monitor Livestream detection (e2e)', () => {
     const shop = await until((value) => value.status === 'no_signal');
 
     expect(shop).toMatchObject({ status: 'no_signal', reason_code: 'no_frames' });
-  });
-
-  it('ends the job of a channel that is deleted, before the delete answers', async () => {
-    await startApp(hang);
-    await callApi(app, 'POST', `/shops/${SHOP}/detection/start`);
-    await until((shop) => shop.job_state === 'checking_image');
-
-    const removed = await callApi(app, 'DELETE', `/shops/${SHOP}`);
-
-    expect(removed.statusCode).toBe(204);
-    expectError(await callApi(app, 'GET', `/shops/${SHOP}`), 404, 'SHOP_NOT_FOUND');
-    const stop = await callApi(app, 'POST', `/shops/${SHOP}/detection/stop`);
-    expect(stop.json()).toMatchObject({ state: 'stopped' });
   });
 
   it('puts a live channel on the wall with the URL its job resolved, and refresh updates it', async () => {

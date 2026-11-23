@@ -9,7 +9,8 @@ import { StreamRefresher } from './stream-refresher';
 const channel: Channel = {
   key: 'tiktok_a',
   platform: Platform.TIKTOK,
-  source: ShopSource.LOCAL,
+  source: ShopSource.MANUAL,
+  channelId: null,
   label: 'a',
   username: 'a',
 };

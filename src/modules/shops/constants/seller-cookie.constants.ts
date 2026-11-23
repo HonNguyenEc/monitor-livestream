@@ -5,3 +5,4 @@ export const SELLER_CENTER_COOKIE_PATTERN = new RegExp(
   `(?:^|[;\\s])${SELLER_CENTER_COOKIE_NAME}=([^;\\s]+)`,
 );
 export const PASTED_COOKIE_PREFIX = 'cookie:';
+export const SELLER_COOKIE_MAX_LENGTH = 4096;

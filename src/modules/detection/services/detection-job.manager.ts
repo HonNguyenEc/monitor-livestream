@@ -84,7 +84,7 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
     this.store.update(key, { jobState: JobState.RETRYING, status: LiveStatus.CHECKING });
     const job = new DetectionJob(channel, this.context);
     this.jobs.set(key, job);
-    this.clusterWindow.join(key, channel.label, channel.brandId);
+    this.clusterWindow.join(key, channel.label, channel.scheduleBrandId);
     job.start();
     void job.finished.then(() => {
       if (this.jobs.get(key) === job) this.jobs.delete(key);
@@ -170,8 +170,12 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
     this.sweeping = true;
     try {
       const running = [...this.jobs.entries()];
+      // Read before the list, so a sync landing during the read cannot vouch for an empty list.
+      const settled = this.directory.channelsSettled;
       const present = new Set((await this.directory.channels()).map(({ key }) => key));
-      const gone = running.filter(([key, job]) => !present.has(key) || job.loginEnded());
+      const gone = running.filter(
+        ([key, job]) => (settled && !present.has(key)) || job.loginEnded(),
+      );
       await Promise.all(gone.map(([key]) => this.stop(key)));
     } catch (error) {
       this.logger.warn(`Job sweep failed: ${safeErrorMessage(error)}`);

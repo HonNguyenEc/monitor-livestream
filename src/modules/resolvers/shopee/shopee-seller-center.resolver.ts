@@ -1,12 +1,6 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Platform } from '../../../common/enums/platform.enum';
-import {
-  DisallowedLiveUrlError,
-  INVALID_COOKIE_CHARS,
-  LoginLookup,
-  SellerCenterClient,
-  isLoginOutage,
-} from '../../shopee';
+import { INVALID_COOKIE_CHARS, LoginLookup, SellerCenterClient, isLoginOutage } from '../../shopee';
 import { safeErrorMessage } from '../../../common/utils/safe-error-message';
 import { isNetworkError } from '../../../common/utils/is-network-error';
 import { safeError } from '../../../common/utils/safe-error';
@@ -25,7 +19,6 @@ import {
 } from '../models/resolve-result.model';
 import {
   MSG_INVALID_COOKIE,
-  MSG_INVALID_LIVE_URL,
   MSG_MISSING_COOKIE,
   MSG_MISSING_USER_ID,
   MSG_NO_ONGOING,
@@ -99,9 +92,6 @@ export class ShopeeSellerCenterResolver implements PlatformResolver {
       );
       return this.fromSessionInfo(lookup.sessionId, info);
     } catch (error) {
-      if (error instanceof DisallowedLiveUrlError) {
-        return failed(ResolveFailureCode.INVALID_LIVE_URL, MSG_INVALID_LIVE_URL);
-      }
       if (deadline.signal?.aborted) return cancelled();
       if (!isNetworkError(error)) throw error;
       const reason = safeErrorMessage(error);
@@ -115,14 +105,6 @@ export class ShopeeSellerCenterResolver implements PlatformResolver {
     cookie: string,
     deadline: ResolveDeadline,
   ): Promise<SessionLookup> {
-    if (request.liveUrl) {
-      const fromLink = await this.client.sessionFromLink(
-        request.liveUrl,
-        deadline.remainingMs(),
-        deadline.signal,
-      );
-      if (fromLink) return { sessionId: fromLink };
-    }
     let userId = request.userId;
     if (!userId) {
       const login = await this.client.loginUserId(cookie, deadline.remainingMs(), deadline.signal);

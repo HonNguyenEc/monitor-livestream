@@ -9,7 +9,7 @@ import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { safeErrorMessage } from '../../../common/utils/safe-error-message';
 import { retryDelayMs } from '../../../common/utils/retry-delay';
 import { DetectionSnapshot } from '../../detection-state';
-import { Channel, isCookieStoreUnreadable, isShopsFileUnreadable } from '../../shops';
+import { Channel, isCookieStoreUnreadable } from '../../shops';
 import {
   COOKIE_PARK_AFTER_MISSES,
   COOKIE_PARK_POLL_MS,
@@ -116,7 +116,7 @@ export class DetectionJob {
     }
   }
 
-  /** One pass of the loop, never a rejection. An aborted attempt and an unreadable shops.json are handled first and record no verdict; any other error is an `internal_error` verdict. */
+  /** One pass of the loop, never a rejection. An aborted attempt is handled first and records no verdict; any other error is an `internal_error` verdict. */
   private async attemptOnce(): Promise<Delay> {
     try {
       const delay = await this.attempt();
@@ -124,7 +124,6 @@ export class DetectionJob {
       return delay;
     } catch (error) {
       if (this.signal.aborted) return ENDED;
-      if (isShopsFileUnreadable(error)) return this.channelListUnreadable();
       return this.internalError(error);
     }
   }
@@ -146,10 +145,17 @@ export class DetectionJob {
     return this.detect(channel, step.url, detector);
   }
 
-  /** The channel as it is now, or null when it is gone or, for a backend channel, its login ended. */
+  /**
+   * The channel as it is now, or null when it is gone or, for a backend channel, its login ended. While
+   * the list is empty only because no sync has landed, a missing channel is not gone: wait for the sync.
+   */
   private async liveChannel(): Promise<Channel | null> {
-    if (this.loginEnded()) return null;
-    return (await this.ctx.directory.channel(this.key)) ?? null;
+    for (;;) {
+      if (this.loginEnded()) return null;
+      const channel = await this.ctx.directory.channel(this.key);
+      if (channel || this.ctx.directory.channelsSettled) return channel ?? null;
+      if (!(await abortableSleep(FAILED_RESOLVE_DELAY_MS[this.platform], this.signal))) return null;
+    }
   }
 
   private async resolveStream(channel: Channel): Promise<ResolveStep> {
@@ -245,12 +251,6 @@ export class DetectionJob {
       case DetectorEnd.PLAYER_FAILED:
         return this.fail(ReasonCode.PLAYER_FAILED);
     }
-  }
-
-  /** shops.json cannot be read: the channel is not known to be gone or offline, so no verdict, and the next try is the normal wait. */
-  private channelListUnreadable(): Delay {
-    this.logger.warn(`Cannot read the channel list for ${this.key}: the attempt is skipped`);
-    return FAILED_RESOLVE_DELAY_MS[this.platform];
   }
 
   private internalError(error: unknown): Delay {

@@ -16,13 +16,10 @@ import {
   ongoingNone,
   SESSION_ID,
   SESSION_TITLE,
-  SHARE_LINK,
-  SHORT_LINK,
   STREAM_URL,
   TEST_COOKIE,
   USER_ID,
 } from './fixtures/seller-center.fixtures';
-import { DisallowedLiveUrlError } from '../../shopee/errors/disallowed-live-url.error';
 import { SellerCenterClient } from '../../shopee/clients/seller-center.client';
 import { ShopeeSellerCenterResolver } from './shopee-seller-center.resolver';
 
@@ -43,7 +40,6 @@ describe('ShopeeSellerCenterResolver', () => {
 
   beforeEach(() => {
     client = {
-      sessionFromLink: jest.fn().mockResolvedValue(null),
       ongoingLive: jest.fn().mockResolvedValue(ongoingFound()),
       sessionInfo: jest.fn().mockResolvedValue(liveInfo()),
       loginUserId: jest.fn().mockResolvedValue({ status: 200, data: {}, userId: null }),
@@ -78,26 +74,6 @@ describe('ShopeeSellerCenterResolver', () => {
       expect.any(Number),
       undefined,
     );
-  });
-
-  it('uses the live_url session and skips the ongoing lookup', async () => {
-    client.sessionFromLink.mockResolvedValue(SESSION_ID);
-    const result = await resolver.resolve({ ...REQUEST, liveUrl: SHARE_LINK });
-    expect(result.ok).toBe(true);
-    expect(client.ongoingLive).not.toHaveBeenCalled();
-    expect(client.sessionInfo).toHaveBeenCalledWith(
-      SESSION_ID,
-      TEST_COOKIE,
-      expect.any(Number),
-      undefined,
-    );
-  });
-
-  it('falls back to the user id when a short link carries no session', async () => {
-    const result = await resolver.resolve({ ...REQUEST, liveUrl: SHORT_LINK });
-    expect(client.sessionFromLink).toHaveBeenCalledWith(SHORT_LINK, expect.any(Number), undefined);
-    expect(client.ongoingLive).toHaveBeenCalledWith(USER_ID, expect.any(Number), undefined);
-    expect(result.ok).toBe(true);
   });
 
   it('reports not_live when the seller has no ongoing session', async () => {
@@ -337,13 +313,6 @@ describe('ShopeeSellerCenterResolver', () => {
     },
   );
 
-  it('turns a failing short-link fetch into shopee_request_failed without the user id fallback', async () => {
-    client.sessionFromLink.mockRejectedValue(networkError('connect ETIMEDOUT'));
-    const result = await resolver.resolve({ ...REQUEST, liveUrl: SHORT_LINK });
-    expect(detailOf(result)).toBe('shopee_request_failed: fetch failed: connect ETIMEDOUT');
-    expect(client.ongoingLive).not.toHaveBeenCalled();
-  });
-
   describe('cookie validation', () => {
     it('trims a trailing newline and forwards the clean cookie', async () => {
       await resolver.resolve({ ...REQUEST, cookie: `${TEST_COOKIE}\n` });
@@ -417,10 +386,6 @@ describe('ShopeeSellerCenterResolver', () => {
 
     it('gives every client call the budget that is left and the caller signal', async () => {
       const controller = new AbortController();
-      client.sessionFromLink.mockImplementation(() => {
-        jest.advanceTimersByTime(200);
-        return Promise.resolve(null);
-      });
       client.loginUserId.mockImplementation(() => {
         jest.advanceTimersByTime(300);
         return Promise.resolve({ status: 200, data: {}, userId: USER_ID });
@@ -428,17 +393,15 @@ describe('ShopeeSellerCenterResolver', () => {
       await resolver.resolve({
         ...REQUEST,
         userId: undefined,
-        liveUrl: SHORT_LINK,
         timeoutMs: 1000,
         signal: controller.signal,
       });
-      expect(client.sessionFromLink).toHaveBeenCalledWith(SHORT_LINK, 1000, controller.signal);
-      expect(client.loginUserId).toHaveBeenCalledWith(TEST_COOKIE, 800, controller.signal);
-      expect(client.ongoingLive).toHaveBeenCalledWith(USER_ID, 500, controller.signal);
+      expect(client.loginUserId).toHaveBeenCalledWith(TEST_COOKIE, 1000, controller.signal);
+      expect(client.ongoingLive).toHaveBeenCalledWith(USER_ID, 700, controller.signal);
       expect(client.sessionInfo).toHaveBeenCalledWith(
         SESSION_ID,
         TEST_COOKIE,
-        500,
+        700,
         controller.signal,
       );
     });
@@ -451,16 +414,5 @@ describe('ShopeeSellerCenterResolver', () => {
         undefined,
       );
     });
-  });
-
-  it('fails with invalid_live_url when the link is not allowed, without the user id fallback', async () => {
-    client.sessionFromLink.mockRejectedValue(new DisallowedLiveUrlError());
-    const result = await resolver.resolve({ ...REQUEST, liveUrl: 'https://evil.com/x' });
-    expect(result).toEqual({
-      ok: false,
-      code: ResolveFailureCode.INVALID_LIVE_URL,
-      detail: 'invalid_live_url: the live link must be an https shopee.vn or shp.ee address',
-    });
-    expect(client.ongoingLive).not.toHaveBeenCalled();
   });
 });

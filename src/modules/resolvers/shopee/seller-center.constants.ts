@@ -8,7 +8,6 @@ export const MSG_MISSING_COOKIE =
 export const MSG_MISSING_USER_ID = 'save the shop again with its Seller Center cookie';
 export const MSG_INVALID_COOKIE =
   'the stored Seller Center cookie has characters a header cannot carry; save it again';
-export const MSG_INVALID_LIVE_URL = 'the live link must be an https shopee.vn or shp.ee address';
 export const msgLoginUnavailable = (status: number): string =>
   `Seller Center login check answered http ${status}`;
 export const msgSessionInfoUnavailable = (status: number): string =>

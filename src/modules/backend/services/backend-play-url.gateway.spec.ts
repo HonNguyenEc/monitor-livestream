@@ -9,6 +9,7 @@ import { BackendSchedule } from '../models/backend-schedule.model';
 import { PlayUrlAnswer } from '../models/play-url-answer.model';
 import { BackendPlayUrlGateway } from './backend-play-url.gateway';
 import { BackendSyncStore } from './backend-sync-store.service';
+import { noChannelCache } from '../../../../test/helpers/fake-channel-cache';
 
 const ANSWER: PlayUrlAnswer = {
   sessionId: '1234567',
@@ -30,7 +31,7 @@ describe('BackendPlayUrlGateway', () => {
   beforeEach(() => {
     login = new FakeLoginState();
     playUrl = jest.fn().mockResolvedValue(ANSWER);
-    store = new BackendSyncStore(login);
+    store = new BackendSyncStore(login, noChannelCache);
     gateway = new BackendPlayUrlGateway(login, { playUrl } as unknown as BackendApiClient, store);
   });
 

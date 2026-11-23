@@ -7,7 +7,7 @@ import { Platform } from '../../../common/enums/platform.enum';
 import { ReasonCode } from '../../../common/enums/reason-code.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { DomainException } from '../../../common/exceptions/domain.exception';
-import { DetectionControl, DetectionStateStore } from '../../detection-state';
+import { DetectionStateStore } from '../../detection-state';
 import { Channel, ChannelDirectory } from '../../shops';
 import { DetectionJobManager } from './detection-job.manager';
 import { DetectionService } from './detection.service';
@@ -17,14 +17,14 @@ import { createDataDir, removeDataDir } from '../../../../test/helpers/data-dir'
 const channel: Channel = {
   key: 'tiktok_a',
   platform: Platform.TIKTOK,
-  source: ShopSource.LOCAL,
+  source: ShopSource.MANUAL,
+  channelId: null,
   label: 'a',
   username: 'a',
 };
 
 describe('DetectionService', () => {
   const store = new DetectionStateStore();
-  const control = new DetectionControl();
   const directory = {
     require: jest.fn(async (key: string) => {
       if (key !== channel.key) throw new DomainException(ErrorCode.SHOP_NOT_FOUND, 'no');
@@ -44,20 +44,11 @@ describe('DetectionService', () => {
     store,
     jobs as unknown as DetectionJobManager,
     refresher as unknown as StreamRefresher,
-    control,
   );
 
   beforeEach(() => {
     jest.clearAllMocks();
     for (const key of store.keys()) store.delete(key);
-  });
-
-  it('takes over the stop of a channel for modules that cannot depend on it', async () => {
-    service.onModuleInit();
-
-    await control.stop('tiktok_a');
-
-    expect(jobs.stop).toHaveBeenCalledWith('tiktok_a');
   });
 
   it('stops by key without looking the channel up', async () => {

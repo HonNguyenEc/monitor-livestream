@@ -2,8 +2,17 @@ import { isPlainObject } from '../../../common/utils/is-plain-object';
 import { BackendAnswerError } from '../errors/backend-answer.error';
 import { BackendBrand } from '../models/backend-brand.model';
 import { BackendSchedule } from '../models/backend-schedule.model';
+import { Platform } from '../../../common/enums/platform.enum';
+import { ShopSource } from '../../../common/enums/shop-source.enum';
+import { BackendChannel } from '../models/backend-channel.model';
 import { PlayUrlAnswer } from '../models/play-url-answer.model';
-import { MSG_BRANDS, MSG_BRAND_ID, MSG_BOARD, MSG_PLAY_URL } from '../constants/backend.constants';
+import {
+  MSG_BRANDS,
+  MSG_BRAND_ID,
+  MSG_BOARD,
+  MSG_CHANNELS,
+  MSG_PLAY_URL,
+} from '../constants/backend.constants';
 import { textOf } from '../../../common/utils/text-of';
 
 function nullableText(value: unknown): string | null {
@@ -39,6 +48,49 @@ export function readBrands(answer: unknown): BackendBrand[] {
       const id = brandId(brand.id);
       return { id, name: textOf(brand.name) || id };
     });
+}
+
+const PLATFORMS: readonly unknown[] = Object.values(Platform);
+const CHANNEL_SOURCES: readonly unknown[] = [ShopSource.MANUAL, ShopSource.BRAND_TIKTOK];
+
+function nullableId(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+/**
+ * The active channel rows `{items}` of GET /live-qc/channels. A row the service cannot monitor (unknown
+ * source or platform, a TikTok row without a username, a Shopee row without a user id) is skipped, not
+ * an error. Throws BackendAnswerError when the answer itself is not the documented shape.
+ */
+export function readChannels(answer: unknown): BackendChannel[] {
+  const items = isPlainObject(answer) ? (answer.items ?? []) : null;
+  if (!Array.isArray(items) || !items.every(isPlainObject)) {
+    throw new BackendAnswerError(MSG_CHANNELS);
+  }
+  const channels: BackendChannel[] = [];
+  for (const item of items) {
+    const { source, platform } = item;
+    const username = textOf(item.username).trim();
+    const shopeeUserId = nullableId(item.shopee_user_id);
+    const monitorable =
+      CHANNEL_SOURCES.includes(source) &&
+      PLATFORMS.includes(platform) &&
+      item.is_active !== false &&
+      (platform === Platform.TIKTOK ? username !== '' : shopeeUserId !== null);
+    if (!monitorable) continue;
+    channels.push({
+      source: source as BackendChannel['source'],
+      id: idText(item.id) || null,
+      platform: platform as Platform,
+      name: textOf(item.name),
+      username,
+      shopee_user_id: shopeeUserId,
+      shopee_shop_id: nullableId(item.shopee_shop_id),
+      brand_id: idText(item.brand_id) || null,
+      is_active: true,
+    });
+  }
+  return channels;
 }
 
 /** Board rows with a brand and a schedule id, grouped by brand id, each group sorted by `scheduled_at` as text (ISO strings). Throws BackendAnswerError. */

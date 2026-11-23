@@ -1,45 +1,19 @@
 import { maskId } from '../../../common/utils/mask';
 import { Platform } from '../../../common/enums/platform.enum';
-import { ShopSource } from '../../../common/enums/shop-source.enum';
 import {
-  BackendBrand,
   BackendSchedule,
   BackendSessionInfo,
   BackendSyncStore,
   DEFAULT_SCHEDULE_PLATFORM,
 } from '../../backend';
-import { BRAND_ID_FIELD, PLATFORM_FIELD, ShopField } from '../constants/shop-fields.constants';
 import { ScheduleDto } from '../dtos/schedule.dto';
 import { SessionInfoDto } from '../dtos/session-info.dto';
-import { StoredShop } from '../models/stored-shop.model';
+import { Channel } from '../models/channel.model';
 import { BackendDetailParts } from './shop-view';
-import { shopKey, toPlatform } from './shop-identity';
+import { toPlatform } from './shop-identity';
 
-/** Position of a shop that is not an entry of shops.json. */
-const NOT_IN_FILE = -1;
-
-/** The channels synced from livestream-backend, as shops: Shopee only, in the order the backend listed them. */
-export function backendShops(store: BackendSyncStore): StoredShop[] {
-  return store.brands.map(toBackendShop);
-}
-
-function toBackendShop(brand: BackendBrand): StoredShop {
-  const record = {
-    [PLATFORM_FIELD]: Platform.SHOPEE,
-    [BRAND_ID_FIELD]: brand.id,
-    [ShopField.NAME]: brand.name,
-  };
-  return {
-    key: shopKey(Platform.SHOPEE, record),
-    platform: Platform.SHOPEE,
-    source: ShopSource.BACKEND,
-    record,
-    index: NOT_IN_FILE,
-  };
-}
-
-export function backendDetailParts(store: BackendSyncStore, shop: StoredShop): BackendDetailParts {
-  const brandId = String(shop.record[BRAND_ID_FIELD]);
+export function backendDetailParts(store: BackendSyncStore, channel: Channel): BackendDetailParts {
+  const brandId = channel.brandId ?? '';
   const session = store.sessionOf(brandId);
   return {
     session: session && toSessionInfo(session),

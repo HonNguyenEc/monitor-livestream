@@ -3,6 +3,8 @@ export const HEALTH_ROUTE = 'health';
 /** Served outside API_PREFIX, so the admin can open it with window.open. */
 export const PAIR_ROUTE = 'pair';
 export const SHOPS_ROUTE = 'shops';
+export const SHOPEE_ROUTE = 'shopee';
+export const SELLER_ACCOUNT_ROUTE = 'seller-account';
 export const FRAME_ROUTE = 'frame';
 export const LISTEN_HOST = '127.0.0.1';
 export const LOCAL_HOSTNAMES = ['127.0.0.1', 'localhost', '[::1]'];

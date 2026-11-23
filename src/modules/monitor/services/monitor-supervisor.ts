@@ -5,7 +5,6 @@ import { safeErrorMessage } from '../../../common/utils/safe-error-message';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { BackendSyncStore } from '../../backend';
 import { DetectionService } from '../../detection';
-import { DetectionControl } from '../../detection-state';
 import { Channel, ChannelDirectory } from '../../shops';
 import {
   MONITOR_PASS_MS,
@@ -39,18 +38,15 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
   /** The latest pass of any run: a run that follows an ended one waits for it, so two passes never overlap. */
   private lastPass: Promise<void> = Promise.resolve();
   private timer: NodeJS.Timeout | null = null;
-  private lastError = '';
 
   constructor(
     private readonly directory: ChannelDirectory,
     private readonly detection: DetectionService,
-    private readonly control: DetectionControl,
     private readonly backend: BackendSyncStore,
     private readonly store: MonitorSelectionRepository,
   ) {}
 
   async onModuleInit(): Promise<void> {
-    this.control.onRename((oldKey, newKey) => this.followRename(oldKey, newKey));
     const saved = await this.store.load();
     if (saved) this.begin(saved, true);
   }
@@ -113,17 +109,6 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
     this.logger.log(MonitorEvent.stopped);
   }
 
-  private followRename(oldKey: string, newKey: string): void {
-    const keys = this.selection?.keys;
-    if (!this.selection || !keys?.has(oldKey)) return;
-    const moved = new Set(keys);
-    moved.delete(oldKey);
-    moved.add(newKey);
-    this.selection = { ...this.selection, keys: moved };
-    void this.store.store(this.selection);
-    this.wake();
-  }
-
   private wake(): void {
     if (this.passing) this.passWake?.abort();
     else if (this.session) this.schedule(this.session, 0);
@@ -166,17 +151,22 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
     try {
       if (!this.selection) return;
       const epoch = this.backend.epoch;
+      // Read before the list too: a sync landing during the read must not vouch for an empty list.
+      const settled = this.backend.channelsSettled;
       // Read before the list: a sync landing during the read would vouch for a list fetched before it.
-      const newSession = epoch !== this.startedEpoch && this.backend.listsCurrent;
-      const channels = await this.channels();
+      const newSession = epoch !== this.startedEpoch && this.backend.listsCurrent && settled;
+      const channels = await this.directory.channels();
       // A list read across an account switch may still hold the old account's channels; the next pass rereads it.
-      if (!channels || signal.aborted || epoch !== this.backend.epoch) return;
+      if (signal.aborted || epoch !== this.backend.epoch) return;
       if (newSession) this.dropUnlistedKeys(channels);
       const selection = this.selection;
       if (!selection) return;
       const wanted = selectChannels(channels, selection);
       if (newSession) await this.dropStaleBackendJobs(wanted, started);
-      const { stop, start } = diffMonitor(wanted.keys(), started);
+      const diff = diffMonitor(wanted.keys(), started);
+      // A list emptied by another account's push says nothing about what is gone until a sync lands.
+      const stop = settled ? diff.stop : [];
+      const { start } = diff;
       for (const key of stop) started.delete(key);
       await Promise.all(stop.map((key) => this.detection.stop(key)));
       let pause = false;
@@ -217,20 +207,6 @@ export class MonitorSupervisor implements OnModuleInit, OnModuleDestroy {
     this.logger.log(
       `${MonitorEvent.updated}: ${keys.size - kept.size} unlisted after a backend session change`,
     );
-  }
-
-  /** Every channel, or null when the list cannot be read: the pass is skipped and nothing is stopped. */
-  private async channels(): Promise<Channel[] | null> {
-    try {
-      const channels = await this.directory.channels();
-      this.lastError = '';
-      return channels;
-    } catch (error) {
-      const reason = safeErrorMessage(error);
-      if (reason !== this.lastError) this.logger.warn(`${MonitorEvent.configError}: ${reason}`);
-      this.lastError = reason;
-      return null;
-    }
   }
 
   /** True when the channel needed no start: a job of its own was already running and is adopted. */

@@ -1,7 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 
+import { ErrorCode } from '../../../common/constants/error-codes.constants';
 import { ErrorMessage } from '../../../common/constants/error-messages.constants';
 import { badRequest } from '../../../common/exceptions/bad-request';
+import { DomainException } from '../../../common/exceptions/domain.exception';
 import {
   INVALID_COOKIE_CHARS,
   SellerAccount,
@@ -16,21 +18,29 @@ import {
   PASTED_COOKIE_PREFIX,
   SELLER_CENTER_COOKIE_PATTERN,
 } from '../constants/seller-cookie.constants';
-import { ShopField } from '../constants/shop-fields.constants';
+import { SellerAccountDto } from '../dtos/seller-account.dto';
 import { VerifiedCookie } from '../models/seller-account.model';
-import { CookieStore, ShopRecord } from '../models/shop-record.model';
-import { isPythonTruthy, pythonStr } from '../../../common/utils/python-values';
-import { optionalInteger } from '../utils/record-values';
+import { ShopCookieService } from './shop-cookie.service';
 
-/** A Shopee shop's identity comes from its Seller Center login, as _apply_seller_account does. */
+/** Checks a pasted Seller Center cookie and keeps it on this machine; the cookie never leaves it. */
 @Injectable()
 export class SellerAccountService {
   private readonly logger = new Logger(SellerAccountService.name);
 
-  constructor(private readonly sellerCenter: SellerCenterClient) {}
+  constructor(
+    private readonly sellerCenter: SellerCenterClient,
+    private readonly shopCookies: ShopCookieService,
+  ) {}
+
+  /** Stores the verified cookie under its user id, replacing an expired one, and returns the account. */
+  async register(pasted: string): Promise<SellerAccountDto> {
+    const { cookie, account } = await this.verify(pasted);
+    await this.shopCookies.remember(cookie, account.user_id);
+    return { ...account, name: account.username || String(account.user_id) };
+  }
 
   /** Keeps only SPC_SC_SESSION, the one cookie the stream API needs, and checks it with Seller Center. */
-  async verify(pasted: string): Promise<VerifiedCookie> {
+  private async verify(pasted: string): Promise<VerifiedCookie> {
     const cookie = extractSellerCookie(pasted);
     let account: SellerAccount | null;
     try {
@@ -43,39 +53,15 @@ export class SellerAccountService {
       this.logger.warn(
         `Seller Center login check failed: ${safeErrorMessage(error)}${code ? ` (${code})` : ''}`,
       );
-      throw badRequest(ErrorMessage.sellerCenterUnreachable);
+      throw new DomainException(
+        ErrorCode.SELLER_CENTER_UNAVAILABLE,
+        ErrorMessage.sellerCenterUnreachable,
+      );
     }
     if (!account) {
       throw badRequest(ErrorMessage.cookieRejected);
     }
     return { cookie, account };
-  }
-
-  applyAccount(shop: ShopRecord, account: SellerAccount): void {
-    const typedId = shop[ShopField.USER_ID];
-    if (isPythonTruthy(typedId) && typedId !== account.user_id) {
-      throw badRequest(
-        ErrorMessage.cookieAccountMismatch(account.username, account.user_id, typedId),
-      );
-    }
-    shop[ShopField.USER_ID] = account.user_id;
-    if (account.shop_id) {
-      shop[ShopField.SHOP_ID] = account.shop_id;
-    }
-    shop[ShopField.NAME] ??= account.username || String(account.user_id);
-  }
-
-  /** An edit without a cookie keeps the stored login, so the account cannot change. */
-  keepStoredAccount(shop: ShopRecord, stored: ShopRecord, cookies: CookieStore): void {
-    const storedId = optionalInteger(stored[ShopField.USER_ID]);
-    if (!storedId || !Object.hasOwn(cookies, pythonStr(storedId))) {
-      throw badRequest(ErrorMessage.missingStoredCookie);
-    }
-    if ((shop[ShopField.USER_ID] ?? storedId) !== storedId) {
-      throw badRequest(ErrorMessage.userIdNeedsCookie);
-    }
-    shop[ShopField.USER_ID] = storedId;
-    shop[ShopField.NAME] ??= String(storedId);
   }
 }
 

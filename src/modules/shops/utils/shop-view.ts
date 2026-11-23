@@ -3,21 +3,18 @@ import { LiveKindVerdict } from '../../../common/live-kind/live-kind';
 import { Platform } from '../../../common/enums/platform.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { DetectionSnapshot } from '../../detection-state';
-import { ShopField } from '../constants/shop-fields.constants';
 import { ScheduleDto } from '../dtos/schedule.dto';
 import { SessionInfoDto } from '../dtos/session-info.dto';
 import { ShopConfigDto } from '../dtos/shop-config.dto';
 import { ShopDetailDto } from '../dtos/shop-detail.dto';
 import { ShopRowDto } from '../dtos/shop-row.dto';
-import { CookieStore, ShopRecord } from '../models/shop-record.model';
-import { StoredShop } from '../models/stored-shop.model';
+import { Channel } from '../models/channel.model';
+import { CookieStore } from '../models/cookie-store.model';
 import { isPythonTruthy, pythonStr } from '../../../common/utils/python-values';
-import { optionalInteger, optionalString } from './record-values';
-import { shopLabel } from './shop-identity';
 
-/** The row of a local or a backend channel, with the detection state of its job (idle without one). */
+/** The row of a channel, with the detection state of its job (idle without one). */
 export function toShopRow(
-  shop: StoredShop,
+  shop: Channel,
   cookies: CookieStore,
   detection: DetectionSnapshot,
   kind: LiveKindVerdict,
@@ -25,8 +22,9 @@ export function toShopRow(
   return {
     key: shop.key,
     platform: shop.platform,
-    label: shopLabel(shop.record),
+    label: shop.label,
     source: shop.source,
+    channel_id: shop.channelId,
     status: detection.status,
     job_state: detection.jobState,
     attempts: detection.attempts,
@@ -35,14 +33,14 @@ export function toShopRow(
     checked_at: detection.checkedAt,
     live_since: detection.liveSince,
     frame_url: frameUrl(shop.key, detection),
-    cookie_set: shop.platform === Platform.SHOPEE && hasStoredCookie(shop.record, cookies),
+    cookie_set: hasStoredCookie(shop, cookies),
     title: detection.title,
     live_kind: kind.kind,
     live_kind_by: kind.by,
   };
 }
 
-/** What a backend channel adds to its row; local channels have none. */
+/** What a backend channel adds to its row; manual and brand TikTok channels have none. */
 export interface BackendDetailParts {
   session: SessionInfoDto | null;
   schedules: ScheduleDto[];
@@ -50,7 +48,7 @@ export interface BackendDetailParts {
 }
 
 export function toShopDetail(
-  shop: StoredShop,
+  shop: Channel,
   cookies: CookieStore,
   detection: DetectionSnapshot,
   kind: LiveKindVerdict,
@@ -71,26 +69,28 @@ function frameUrl(key: string, detection: DetectionSnapshot): string | null {
   return `/${API_PREFIX}/${SHOPS_ROUTE}/${encodeURIComponent(key)}/${FRAME_ROUTE}?t=${detection.frameAtMs}`;
 }
 
-export function hasStoredCookie(record: ShopRecord, cookies: CookieStore): boolean {
+/** Only a manual Shopee channel uses a cookie stored on this machine. */
+function hasStoredCookie({ source, platform, userId }: Channel, cookies: CookieStore): boolean {
   return (
-    isPythonTruthy(record[ShopField.USER_ID]) &&
-    isPythonTruthy(cookies[pythonStr(record[ShopField.USER_ID])])
+    source === ShopSource.MANUAL &&
+    platform === Platform.SHOPEE &&
+    isPythonTruthy(userId) &&
+    isPythonTruthy(cookies[pythonStr(userId)])
   );
 }
 
-/** The editable fields of a local shop, platform and name of a backend one; unknown fields stay in shops.json but are not exposed. */
-function toShopConfig({ platform, source, record }: StoredShop): ShopConfigDto {
+function toShopConfig({
+  platform,
+  source,
+  name,
+  username,
+  userId,
+  shopId,
+}: Channel): ShopConfigDto {
   if (source === ShopSource.BACKEND) {
-    return withoutUndefined({ platform, name: optionalString(record[ShopField.NAME]) });
+    return withoutUndefined({ platform, name });
   }
-  return withoutUndefined({
-    platform,
-    username: optionalString(record[ShopField.USERNAME]),
-    name: optionalString(record[ShopField.NAME]),
-    user_id: optionalInteger(record[ShopField.USER_ID]),
-    shop_id: optionalInteger(record[ShopField.SHOP_ID]),
-    live_url: optionalString(record[ShopField.LIVE_URL]),
-  });
+  return withoutUndefined({ platform, username, name, user_id: userId, shop_id: shopId });
 }
 
 function withoutUndefined(config: ShopConfigDto): ShopConfigDto {

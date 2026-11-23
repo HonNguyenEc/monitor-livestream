@@ -10,7 +10,6 @@ export const MonitorEvent = {
   started: 'monitor_started',
   updated: 'monitor_updated',
   stopped: 'monitor_stopped',
-  configError: 'monitor_config_error',
 } as const;
 
 export const MONITOR_FILE = 'monitor.json';

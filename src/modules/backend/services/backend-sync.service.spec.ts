@@ -10,6 +10,7 @@ import { BackendRequestError } from '../errors/backend-request.error';
 import { BackendSchedule } from '../models/backend-schedule.model';
 import { BackendSyncStore } from './backend-sync-store.service';
 import { BackendSyncService } from './backend-sync.service';
+import { fakeChannelCache, noChannelCache } from '../../../../test/helpers/fake-channel-cache';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -24,6 +25,7 @@ const ROW: BackendSchedule = {
   statusLabel: 'Waiting',
   scheduleStatus: 'scheduled',
 };
+const CHANNELS = [{ id: 'c-1', platform: 'tiktok', username: 'unidry' }];
 const BOARD_REFRESH = 120 * SECOND;
 const BOARD = new Map([['b1', [ROW]]]);
 const failure = (
@@ -34,7 +36,7 @@ const failure = (
 describe('BackendSyncService', () => {
   const noon = new Date(2026, 0, 15, 12, 0, 0).getTime();
   let session: FakeLoginState;
-  let api: { brands: jest.Mock; board: jest.Mock };
+  let api: { brands: jest.Mock; channels: jest.Mock; board: jest.Mock };
   let store: BackendSyncStore;
   let service: BackendSyncService;
 
@@ -50,9 +52,10 @@ describe('BackendSyncService', () => {
     session = new FakeLoginState();
     api = {
       brands: jest.fn().mockResolvedValue(BRANDS),
+      channels: jest.fn().mockResolvedValue(CHANNELS),
       board: jest.fn().mockResolvedValue(BOARD),
     };
-    store = new BackendSyncStore(session);
+    store = new BackendSyncStore(session, noChannelCache);
     service = new BackendSyncService(session, api as unknown as BackendApiClient, store);
   });
 
@@ -85,6 +88,78 @@ describe('BackendSyncService', () => {
       brands: 1,
       schedules: 1,
     });
+  });
+
+  it('reads the channel list with the brands and caches it for the account that read it', async () => {
+    const { repository, saved } = fakeChannelCache();
+    store = new BackendSyncStore(session, repository);
+    service = new BackendSyncService(session, api as unknown as BackendApiClient, store);
+    session.userId = 42;
+
+    await service.tick();
+
+    expect(api.channels).toHaveBeenCalledTimes(1);
+    expect(store.channels).toEqual(CHANNELS);
+    expect(saved).toEqual([{ user_id: 42, items: CHANNELS }]);
+  });
+
+  it('reads the channels on the brands cadence only', async () => {
+    await service.tick();
+
+    await advance(2 * MINUTE);
+    expect(api.channels).toHaveBeenCalledTimes(1);
+
+    await advance(8 * MINUTE);
+    expect(api.channels).toHaveBeenCalledTimes(2);
+  });
+
+  it('still updates the brands and the board when the channel read fails, and retries after a backoff', async () => {
+    api.channels.mockRejectedValue(failure(HttpStatus.NOT_FOUND));
+
+    await service.tick();
+
+    expect(store.brands).toEqual(BRANDS);
+    expect(store.schedulesOf('b1')).toEqual([ROW]);
+    expect(store.channels).toEqual([]);
+    expect(store.status.error).not.toBeNull();
+    api.channels.mockResolvedValue(CHANNELS);
+    await advance(59 * SECOND);
+    expect(api.channels).toHaveBeenCalledTimes(1);
+    await advance(1 * SECOND);
+    expect(store.channels).toEqual(CHANNELS);
+    expect(store.status.error).toBeNull();
+  });
+
+  it('keeps the last channel list when the channel read fails', async () => {
+    await service.tick();
+    api.channels.mockRejectedValue(failure());
+    api.brands.mockResolvedValue([{ id: 'b2', name: 'Two' }]);
+
+    await service.syncNow();
+
+    expect(store.channels).toEqual(CHANNELS);
+    expect(store.brands).toEqual([{ id: 'b2', name: 'Two' }]);
+    expect(store.status.error).not.toBeNull();
+  });
+
+  it('keeps the list when the answer is not the documented shape', async () => {
+    await service.tick();
+    api.channels.mockRejectedValue(new BackendAnswerError('Channels answer is not an object'));
+
+    await service.syncNow();
+
+    expect(store.channels).toEqual(CHANNELS);
+    expect(store.status.error).toBe(ErrorMessage.backendAnswerInvalid);
+  });
+
+  it('keeps the list when the login is refused, while the brands are dropped', async () => {
+    await service.tick();
+    api.brands.mockRejectedValue(new BackendAuthError('refused'));
+
+    await service.syncNow();
+
+    expect(store.channels).toEqual(CHANNELS);
+    expect(store.brands).toEqual([]);
   });
 
   it('refreshes the board every 120 s and the brands every 600 s', async () => {

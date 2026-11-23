@@ -5,15 +5,16 @@ import { Platform } from '../../../common/enums/platform.enum';
 import { ReasonCode } from '../../../common/enums/reason-code.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { IDLE_DETECTION } from '../../detection-state/models/detection-snapshot.model';
-import { StoredShop } from '../models/stored-shop.model';
-import { toShopRow } from './shop-view';
+import { Channel } from '../models/channel.model';
+import { toShopDetail, toShopRow } from './shop-view';
 
-const SHOP: StoredShop = {
+const SHOP: Channel = {
   key: 'tiktok_a',
   platform: Platform.TIKTOK,
-  source: ShopSource.LOCAL,
-  record: { platform: 'tiktok', username: 'a' },
-  index: 0,
+  source: ShopSource.MANUAL,
+  label: 'a',
+  channelId: 'c-1',
+  username: 'a',
 };
 
 const NO_KIND = { kind: null, by: null };
@@ -71,5 +72,77 @@ describe('toShopRow', () => {
     const row = toShopRow(SHOP, {}, { ...IDLE_DETECTION, framePath: 'x.jpg' }, NO_KIND);
 
     expect(row.frame_url).toBeNull();
+  });
+
+  it('carries the channel id and the source', () => {
+    expect(toShopRow(SHOP, {}, IDLE_DETECTION, NO_KIND)).toMatchObject({
+      source: 'manual',
+      channel_id: 'c-1',
+      label: 'a',
+    });
+  });
+
+  describe('cookie_set', () => {
+    const shopee: Channel = {
+      key: 'shopee_7',
+      platform: Platform.SHOPEE,
+      source: ShopSource.MANUAL,
+      label: 'Seller',
+      channelId: 'c-2',
+      userId: 7,
+    };
+    const cookiesOf = (channel: Channel, cookies = { '7': 'SPC_SC_SESSION=x' }): boolean =>
+      toShopRow(channel, cookies, IDLE_DETECTION, NO_KIND).cookie_set;
+
+    it('is true for a manual Shopee row with a stored cookie', () => {
+      expect(cookiesOf(shopee)).toBe(true);
+      expect(cookiesOf(shopee, {} as never)).toBe(false);
+    });
+
+    it('is false for every other row, even when the user id has a cookie', () => {
+      expect(cookiesOf({ ...shopee, source: ShopSource.BACKEND })).toBe(false);
+      expect(cookiesOf({ ...SHOP, userId: 7 })).toBe(false);
+    });
+  });
+
+  describe('config', () => {
+    const configOf = (channel: Channel): unknown =>
+      toShopDetail(channel, {}, IDLE_DETECTION, NO_KIND).config;
+
+    it('shows the identity of a manual Shopee row without a live_url', () => {
+      const shopee: Channel = {
+        key: 'shopee_7',
+        platform: Platform.SHOPEE,
+        source: ShopSource.MANUAL,
+        label: 'Seller',
+        channelId: 'c-2',
+        name: 'Seller',
+        username: 'seller',
+        userId: 7,
+        shopId: 9,
+      };
+
+      expect(configOf(shopee)).toEqual({
+        platform: 'shopee',
+        username: 'seller',
+        name: 'Seller',
+        user_id: 7,
+        shop_id: 9,
+      });
+    });
+
+    it('shows only platform and name for a backend row', () => {
+      const brand: Channel = {
+        key: 'shopee_api_x',
+        platform: Platform.SHOPEE,
+        source: ShopSource.BACKEND,
+        label: 'Brand',
+        channelId: null,
+        name: 'Brand',
+        brandId: 'b-1',
+      };
+
+      expect(configOf(brand)).toEqual({ platform: 'shopee', name: 'Brand' });
+    });
   });
 });

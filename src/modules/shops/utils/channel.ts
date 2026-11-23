@@ -1,27 +1,37 @@
-import { BackendSyncStore } from '../../backend';
-import { BRAND_ID_FIELD, ShopField } from '../constants/shop-fields.constants';
+import { Platform } from '../../../common/enums/platform.enum';
+import { ShopSource } from '../../../common/enums/shop-source.enum';
+import { BackendBrand, BackendChannel } from '../../backend';
 import { Channel } from '../models/channel.model';
-import { ShopsDocument } from '../models/shop-record.model';
-import { StoredShop } from '../models/stored-shop.model';
-import { backendShops } from './backend-shops';
-import { optionalInteger, optionalString } from './record-values';
-import { shopLabel } from './shop-identity';
-import { storedShops } from './stored-shops';
+import { backendKey, shopeeKey, tiktokKey } from './shop-identity';
 
-/** Every channel by key: the entries of shops.json in file order, then the synced backend ones. */
-export function allShops(document: ShopsDocument, backendStore: BackendSyncStore): StoredShop[] {
-  return [...storedShops(document), ...backendShops(backendStore)];
+/** A row of the backend channel table (or brand TikTok config) as a channel; its brand only feeds the live kind, since only `source: backend` channels are routed to the backend. */
+export function fromBackendRow(row: BackendChannel): Channel {
+  const tiktok = row.platform === Platform.TIKTOK;
+  const userId = row.shopee_user_id ?? undefined;
+  return {
+    key: tiktok ? tiktokKey(row.username) : shopeeKey(userId as number),
+    platform: row.platform,
+    source: row.source,
+    label: row.name || row.username || String(userId),
+    channelId: row.id,
+    name: row.name || undefined,
+    username: row.username || undefined,
+    userId,
+    shopId: row.shopee_shop_id ?? undefined,
+    scheduleBrandId: row.brand_id ?? undefined,
+  };
 }
 
-export function toChannel({ key, platform, source, record }: StoredShop): Channel {
+/** A brand connected to the Shopee Open API; its stream comes from the backend. */
+export function fromBrand(brand: BackendBrand): Channel {
   return {
-    key,
-    platform,
-    source,
-    label: shopLabel(record),
-    username: optionalString(record[ShopField.USERNAME]),
-    userId: optionalInteger(record[ShopField.USER_ID]),
-    liveUrl: optionalString(record[ShopField.LIVE_URL]),
-    brandId: optionalString(record[BRAND_ID_FIELD]),
+    key: backendKey(brand.id),
+    platform: Platform.SHOPEE,
+    source: ShopSource.BACKEND,
+    label: brand.name,
+    channelId: null,
+    name: brand.name,
+    brandId: brand.id,
+    scheduleBrandId: brand.id,
   };
 }

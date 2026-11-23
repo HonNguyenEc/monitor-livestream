@@ -22,7 +22,8 @@ const SECOND = 1000;
 const tiktok: Channel = {
   key: 'tiktok_a',
   platform: Platform.TIKTOK,
-  source: ShopSource.LOCAL,
+  source: ShopSource.MANUAL,
+  channelId: null,
   label: 'a',
   username: 'a',
 };
@@ -37,6 +38,7 @@ interface Rig {
   channel: jest.Mock<Promise<Channel | undefined>, [string]>;
   toResolveRequest: jest.Mock;
   epoch: { value: number };
+  directory: { channelsSettled: boolean };
   job: DetectionJob;
 }
 
@@ -48,10 +50,11 @@ function rig(channel: Channel = tiktok): Rig {
   const channelOf = jest.fn<Promise<Channel | undefined>, [string]>().mockResolvedValue(channel);
   const toResolveRequest = jest.fn(async (c: Channel) => ({ key: c.key, platform: c.platform }));
   const epoch = { value: 1 };
+  const directory = { channel: channelOf, toResolveRequest, channelsSettled: true };
   const detector: FrameDetector = { kind: Detector.FFMPEG, available, run: detect };
   const ctx = {
     store,
-    directory: { channel: channelOf, toResolveRequest },
+    directory,
     resolver: { resolve },
     settings: { get: () => Promise.resolve({ detector: Detector.FFMPEG }) },
     detectors: [detector],
@@ -60,7 +63,17 @@ function rig(channel: Channel = tiktok): Rig {
   } as unknown as JobContext;
   const job = new DetectionJob(channel, ctx);
   store.update(channel.key, { jobState: JobState.RETRYING, status: LiveStatus.CHECKING });
-  return { store, resolve, detect, available, channel: channelOf, toResolveRequest, epoch, job };
+  return {
+    store,
+    resolve,
+    detect,
+    available,
+    channel: channelOf,
+    toResolveRequest,
+    epoch,
+    directory,
+    job,
+  };
 }
 
 const advance = (ms: number): Promise<void> => jest.advanceTimersByTimeAsync(ms);
@@ -377,25 +390,6 @@ describe('DetectionJob', () => {
     expect(resolve).toHaveBeenCalledTimes(2);
   });
 
-  it('an unreadable shops.json is no verdict: a live channel stays live, and the next try is after the normal wait', async () => {
-    const { job, store, resolve, detect, channel } = begin();
-    resolve.mockResolvedValueOnce(resolved([STREAM], 'ok')).mockResolvedValue(NOT_LIVE);
-    detect.mockImplementationOnce(async ({ report }) => {
-      report.frame();
-      return DetectorEnd.LOST_FRAMES;
-    });
-    job.start();
-    await advance(0);
-    channel.mockRejectedValue(new DomainException(ErrorCode.SHOPS_FILE_UNREADABLE, 'unreadable'));
-
-    await advance(3 * SECOND);
-
-    expect(store.get(tiktok.key)).toMatchObject({ status: LiveStatus.LIVE, reasonCode: null });
-    channel.mockResolvedValue(tiktok);
-    await advance(5 * SECOND);
-    expect(resolve).toHaveBeenCalledTimes(2);
-  });
-
   describe('a cookie failure', () => {
     const MISSING = failed(ResolveFailureCode.MISSING_COOKIE, 'none');
 
@@ -485,6 +479,28 @@ describe('DetectionJob', () => {
 
       expect(store.keys()).not.toContain(tiktok.key);
       expect(resolve).not.toHaveBeenCalled();
+    });
+
+    it('waits while the channel is missing only because no sync has landed, then ends once the list is settled', async () => {
+      const { job, store, resolve, channel, directory } = begin();
+      channel.mockResolvedValue(undefined);
+      directory.channelsSettled = false;
+
+      job.start();
+      await advance(60 * SECOND);
+      expect(resolve).not.toHaveBeenCalled();
+      expect(store.keys()).toContain(tiktok.key);
+
+      channel.mockResolvedValue(tiktok);
+      resolve.mockResolvedValue(NOT_LIVE);
+      await advance(5 * SECOND);
+      expect(resolve).toHaveBeenCalledTimes(1);
+
+      channel.mockResolvedValue(undefined);
+      directory.channelsSettled = true;
+      await advance(60 * SECOND);
+      await job.finished;
+      expect(store.keys()).not.toContain(tiktok.key);
     });
 
     it('ends a backend channel job when the login epoch changed', async () => {

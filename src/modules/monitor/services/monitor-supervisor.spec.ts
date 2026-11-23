@@ -1,6 +1,5 @@
 import { Platform } from '../../../common/enums/platform.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
-import { DetectionControl } from '../../detection-state';
 import { Channel } from '../../shops';
 import { MONITOR_PASS_MS, MONITOR_START_STAGGER_MS } from '../constants/monitor.constants';
 import { MonitorSelection } from '../models/monitor-selection.model';
@@ -9,7 +8,8 @@ import { MonitorSupervisor } from './monitor-supervisor';
 const channel = (key: string, platform = Platform.TIKTOK): Channel => ({
   key,
   platform,
-  source: ShopSource.LOCAL,
+  source: ShopSource.MANUAL,
+  channelId: null,
   label: key,
 });
 const A = channel('tiktok_a');
@@ -23,8 +23,7 @@ describe('MonitorSupervisor', () => {
   let running: Set<string>;
   let started: string[];
   let supervisor: MonitorSupervisor;
-  let control: DetectionControl;
-  let backend: { epoch: number; listsCurrent: boolean };
+  let backend: { epoch: number; listsCurrent: boolean; channelsSettled: boolean };
   let directory: { channels: jest.Mock };
   let detection: { startChannel: jest.Mock; stop: jest.Mock; isActive: jest.Mock };
 
@@ -46,12 +45,10 @@ describe('MonitorSupervisor', () => {
       }),
       isActive: jest.fn((key: string) => running.has(key)),
     };
-    control = new DetectionControl();
-    backend = { epoch: 1, listsCurrent: true };
+    backend = { epoch: 1, listsCurrent: true, channelsSettled: true };
     supervisor = new MonitorSupervisor(
       directory as never,
       detection as never,
-      control,
       backend as never,
       {
         load: jest.fn(() => Promise.resolve(null)),
@@ -99,6 +96,20 @@ describe('MonitorSupervisor', () => {
     await tick(0);
 
     expect([...running]).toEqual(['tiktok_b']);
+  });
+
+  it('stops nothing while the list is empty only because no sync has landed, then follows it', async () => {
+    supervisor.begin(ALL_TIKTOK);
+    await tick(MONITOR_START_STAGGER_MS * 2);
+    backend.channelsSettled = false;
+    channels = [];
+
+    await tick(MONITOR_PASS_MS * 2);
+
+    expect(running.has('tiktok_a')).toBe(true);
+    backend.channelsSettled = true;
+    await tick(MONITOR_PASS_MS);
+    expect(running.has('tiktok_a')).toBe(false);
   });
 
   it('adopts a job started by hand: it is not started again, and stops with the monitor', async () => {
@@ -158,21 +169,6 @@ describe('MonitorSupervisor', () => {
     expect(started).toEqual(['tiktok_a', 'tiktok_a']);
   });
 
-  it('stops nothing and tries again when the channel list cannot be read', async () => {
-    channels = [A];
-    supervisor.begin(ALL_TIKTOK);
-    await tick(0);
-    directory.channels.mockRejectedValueOnce(new Error('shops.json locked'));
-
-    await tick(MONITOR_PASS_MS);
-    expect(running.has('tiktok_a')).toBe(true);
-    channels = [A, B];
-    await tick(MONITOR_PASS_MS);
-    await tick(0);
-
-    expect(started).toEqual(['tiktok_a', 'tiktok_b']);
-  });
-
   it('never runs two passes at once, even when one takes longer than the interval', async () => {
     let inside = 0;
     let overlapped = false;
@@ -228,30 +224,6 @@ describe('MonitorSupervisor', () => {
     await tick(0);
 
     expect(started).toEqual(['tiktok_a', 'tiktok_a']);
-  });
-
-  it('a rename moves a keyed selection to the new key, and the job starts under it', async () => {
-    supervisor.begin({ platforms: [Platform.TIKTOK], keys: new Set(['tiktok_a']) });
-    await tick(0);
-    const renamed = channel('tiktok_z');
-    channels = [renamed, B, C];
-
-    await control.rename('tiktok_a', 'tiktok_z');
-    await tick(0);
-
-    expect(supervisor.current?.keys).toEqual(new Set(['tiktok_z']));
-    expect(started).toEqual(['tiktok_a', 'tiktok_z']);
-  });
-
-  it('a rename leaves a selection of every shop, and one that does not name the key, as it is', async () => {
-    supervisor.begin(ALL_TIKTOK);
-    await control.rename('tiktok_a', 'tiktok_z');
-    expect(supervisor.current?.keys).toBeNull();
-
-    supervisor.begin({ platforms: [Platform.TIKTOK], keys: new Set(['tiktok_b']) });
-    await control.rename('tiktok_a', 'tiktok_z');
-
-    expect(supervisor.current?.keys).toEqual(new Set(['tiktok_b']));
   });
 
   it('survives a job that cannot start, and tries it on the next pass', async () => {
@@ -362,19 +334,6 @@ describe('MonitorSupervisor', () => {
 
       expect(directory.channels).toHaveBeenCalledTimes(2);
     });
-  });
-
-  it('a rename under a selection of every shop stops the old key and starts the new one', async () => {
-    channels = [A];
-    supervisor.begin(ALL_TIKTOK);
-    await tick(0);
-    channels = [channel('tiktok_z')];
-
-    await control.rename('tiktok_a', 'tiktok_z');
-    await tick(MONITOR_PASS_MS);
-
-    expect([...running]).toEqual(['tiktok_z']);
-    expect(started).toEqual(['tiktok_a', 'tiktok_z']);
   });
 
   describe('a new backend session', () => {

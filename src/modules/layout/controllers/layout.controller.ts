@@ -14,13 +14,12 @@ export class LayoutController {
   constructor(private readonly layoutService: LayoutService) {}
 
   @Get()
-  @ApiDomainErrors(ErrorCode.SHOPS_FILE_UNREADABLE)
   snapshot(): Promise<LayoutSnapshotDto> {
     return this.layoutService.snapshot();
   }
 
   @Put()
-  @ApiDomainErrors(ErrorCode.SHOPS_FILE_UNREADABLE, ErrorCode.LAYOUT_FILE_UNREADABLE)
+  @ApiDomainErrors(ErrorCode.LAYOUT_FILE_UNREADABLE)
   update(@Body(RejectNullFieldsPipe) body: UpdateLayoutDto): Promise<LayoutSnapshotDto> {
     return this.layoutService.update(body);
   }

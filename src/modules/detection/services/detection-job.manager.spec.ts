@@ -20,7 +20,8 @@ const DATA_DIR = join('C:', 'data');
 const local: Channel = {
   key: 'tiktok_a',
   platform: Platform.TIKTOK,
-  source: ShopSource.LOCAL,
+  source: ShopSource.MANUAL,
+  channelId: null,
   label: 'a',
   username: 'a',
 };
@@ -40,7 +41,9 @@ describe('DetectionJobManager', () => {
   let detect: jest.Mock<Promise<DetectorEnd>, [DetectorRun]>;
   let manager: DetectionJobManager;
   let clusterWindow: { join: jest.Mock; leave: jest.Mock };
+  let settled: boolean;
   let directoryOf: {
+    channelsSettled: boolean;
     channels: () => Promise<Channel[]>;
     channel: (key: string) => Promise<Channel | undefined>;
     toResolveRequest: (c: Channel) => Promise<object>;
@@ -62,7 +65,11 @@ describe('DetectionJobManager', () => {
       available: () => Promise.resolve(true),
       run: detect,
     };
+    settled = true;
     directoryOf = {
+      get channelsSettled() {
+        return settled;
+      },
       channels: () => Promise.resolve(channels),
       channel: (key: string) => Promise.resolve(channels.find((c) => c.key === key)),
       toResolveRequest: (c: Channel) => Promise.resolve({ key: c.key, platform: c.platform }),
@@ -295,7 +302,7 @@ describe('DetectionJobManager', () => {
       await jest.advanceTimersByTimeAsync(0);
       directoryOf.channel = (key: string) =>
         key === local.key
-          ? Promise.reject(new Error('shops.json locked'))
+          ? Promise.reject(new Error('directory unavailable'))
           : Promise.resolve(channels.find((c) => c.key === key));
       const aborted = detect.mock.calls.map(([run]) => run.signal);
 
@@ -375,6 +382,30 @@ describe('DetectionJobManager', () => {
       expect(manager.isActive(other.key)).toBe(true);
     });
 
+    it('ends no job while the list is empty only because no sync has landed, then follows it', async () => {
+      await manager.start(local);
+      channels = [];
+      settled = false;
+
+      await jest.advanceTimersByTimeAsync(GONE_SWEEP_MS);
+      expect(manager.isActive(local.key)).toBe(true);
+
+      settled = true;
+      await jest.advanceTimersByTimeAsync(GONE_SWEEP_MS);
+      expect(manager.isActive(local.key)).toBe(false);
+    });
+
+    it('still ends a backend job whose login ended while the list is unsettled', async () => {
+      await manager.start(backend);
+      await jest.advanceTimersByTimeAsync(0);
+      settled = false;
+
+      epoch += 1;
+      await jest.advanceTimersByTimeAsync(GONE_SWEEP_MS);
+
+      expect(manager.isActive(backend.key)).toBe(false);
+    });
+
     it('ends a backend channel job when the login epoch changes, and only that one', async () => {
       await manager.start(backend);
       await manager.start(local);
@@ -405,7 +436,7 @@ describe('DetectionJobManager', () => {
     it('survives a failing channel read and tries again on the next sweep', async () => {
       await manager.start(local);
       const fail = jest.spyOn(channels, 'map').mockImplementation(() => {
-        throw new Error('shops.json locked');
+        throw new Error('directory unavailable');
       });
       await jest.advanceTimersByTimeAsync(GONE_SWEEP_MS);
       expect(manager.isActive(local.key)).toBe(true);

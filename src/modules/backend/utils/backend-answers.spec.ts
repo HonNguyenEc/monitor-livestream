@@ -1,5 +1,5 @@
 import { BackendAnswerError } from '../errors/backend-answer.error';
-import { readBoard, readBrands, readPlayUrl } from './backend-answers';
+import { readBoard, readBrands, readChannels, readPlayUrl } from './backend-answers';
 
 describe('readBrands', () => {
   it('keeps only the brands connected to the Shopee Open API, naming a nameless one by its id', () => {
@@ -24,6 +24,78 @@ describe('readBrands', () => {
     ['a connected brand without an id', [{ is_connect_shopee: true }]],
   ])('rejects %s', (_case, answer) => {
     expect(() => readBrands(answer)).toThrow(BackendAnswerError);
+  });
+});
+
+describe('readChannels', () => {
+  const tiktok = {
+    source: 'manual',
+    id: 'c-1',
+    platform: 'tiktok',
+    name: 'Uni',
+    username: 'unidry',
+    shopee_user_id: null,
+    shopee_shop_id: null,
+    brand_id: null,
+    is_active: true,
+  };
+  const shopee = {
+    ...tiktok,
+    id: 'c-2',
+    platform: 'shopee',
+    username: 'seller',
+    shopee_user_id: 61924024,
+    shopee_shop_id: 5,
+    brand_id: 'b1',
+  };
+
+  it('reads manual and brand TikTok rows in the order the backend sent them', () => {
+    const brandRow = { ...tiktok, source: 'brand_tiktok', id: null, name: 'Brand', username: 'b' };
+
+    expect(readChannels({ items: [shopee, brandRow, tiktok] })).toEqual([shopee, brandRow, tiktok]);
+  });
+
+  it('reads a missing or empty list as no channels', () => {
+    expect(readChannels({})).toEqual([]);
+    expect(readChannels({ items: [] })).toEqual([]);
+  });
+
+  it.each([
+    ['an unknown source', { ...tiktok, source: 'local' }],
+    ['an unknown platform', { ...tiktok, platform: 'youtube' }],
+    ['an inactive row', { ...tiktok, is_active: false }],
+    ['a TikTok row without a username', { ...tiktok, username: '  ' }],
+    ['a Shopee row without a user id', { ...shopee, shopee_user_id: null }],
+    ['a Shopee row with an unsafe user id', { ...shopee, shopee_user_id: 2 ** 60 }],
+  ])('skips %s without failing the answer', (_case, item) => {
+    expect(readChannels({ items: [item, tiktok] })).toEqual([tiktok]);
+  });
+
+  it('tolerates missing optional fields', () => {
+    const answer = { items: [{ source: 'manual', platform: 'tiktok', username: 'a' }] };
+
+    expect(readChannels(answer)).toEqual([
+      {
+        source: 'manual',
+        id: null,
+        platform: 'tiktok',
+        name: '',
+        username: 'a',
+        shopee_user_id: null,
+        shopee_shop_id: null,
+        brand_id: null,
+        is_active: true,
+      },
+    ]);
+  });
+
+  it.each([
+    ['a list', []],
+    ['null', null],
+    ['an object with items that are not a list', { items: {} }],
+    ['an object with a row that is not an object', { items: ['x'] }],
+  ])('rejects %s', (_case, answer) => {
+    expect(() => readChannels(answer)).toThrow(BackendAnswerError);
   });
 });
 
