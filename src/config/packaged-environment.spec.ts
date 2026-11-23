@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -27,18 +27,55 @@ describe('applyPackagedEnvironment', () => {
     expect(env).toEqual({
       ALLOWED_ORIGINS: 'https://a.test',
       AUTO_LIVES_BACKEND_URL: 'http://localhost:8000',
-      X: 'y',
     });
   });
 
-  it('ignores a missing file, malformed JSON and non-string values', () => {
+  it('applies only the two allowlisted keys and reports them', () => {
+    write('{"ALLOWED_ORIGINS":"https://a.test","AUTO_LIVES_BACKEND_URL":"https://b.test","X":"y"}');
     const env: NodeJS.ProcessEnv = {};
-    applyPackagedEnvironment(dir, env);
-    write('not json');
-    applyPackagedEnvironment(dir, env);
-    write('{"QC_PORT":8765}');
-    applyPackagedEnvironment(dir, env);
 
+    const result = applyPackagedEnvironment(dir, env);
+
+    expect(env).toEqual({
+      ALLOWED_ORIGINS: 'https://a.test',
+      AUTO_LIVES_BACKEND_URL: 'https://b.test',
+    });
+    expect(result.applied).toEqual(['ALLOWED_ORIGINS', 'AUTO_LIVES_BACKEND_URL']);
+  });
+
+  it('treats a missing file as no error', () => {
+    const result = applyPackagedEnvironment(dir, {});
+
+    expect(result.applied).toEqual([]);
+    expect(result.error).toBeUndefined();
+  });
+
+  it.each(['not json', 'null', '[]', '5', '{"ALLOWED_ORIGINS":5}'])('survives %p', (content) => {
+    write(content);
+    const env: NodeJS.ProcessEnv = {};
+
+    expect(() => applyPackagedEnvironment(dir, env)).not.toThrow();
     expect(env).toEqual({});
+  });
+
+  it('reports an error for malformed or non-object content', () => {
+    write('null');
+    expect(applyPackagedEnvironment(dir, {}).error).toBeDefined();
+    write('not json');
+    expect(applyPackagedEnvironment(dir, {}).error).toBeDefined();
+  });
+
+  it('ignores prototype-named keys', () => {
+    write('{"__proto__":"x","constructor":"x","toString":"x"}');
+    const env: NodeJS.ProcessEnv = {};
+
+    expect(() => applyPackagedEnvironment(dir, env)).not.toThrow();
+    expect(env).toEqual({});
+  });
+
+  it('reports an unreadable file (a directory)', () => {
+    mkdirSync(join(dir, ENVIRONMENT_FILE));
+
+    expect(applyPackagedEnvironment(dir, {}).error).toBeDefined();
   });
 });

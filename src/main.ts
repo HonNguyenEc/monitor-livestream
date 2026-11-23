@@ -18,6 +18,7 @@ import { logFatalAndExit, logFatalErrors } from './common/logging/fatal-errors';
 import { redirectOutputToLogFile } from './common/logging/log-file';
 import { configureApp, createFastifyAdapter } from './app.setup';
 import { ChildProcessRegistry } from './modules/processes';
+import { logPackagedEnvironment } from './config/packaged-environment';
 import { resolveDataDir } from './config/runtime-paths';
 import { SWAGGER_PATH, SWAGGER_UI_FOLDER } from './openapi/openapi.constants';
 import { setupSwagger } from './openapi/openapi.document';
@@ -32,6 +33,7 @@ async function bootstrap(): Promise<void> {
     : undefined;
   if (packaged) {
     logFatalErrors();
+    logPackagedEnvironment();
   }
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
