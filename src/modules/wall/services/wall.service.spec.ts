@@ -1,3 +1,5 @@
+import { CartPoller } from '../../cart';
+import { CartState } from '../../../common/enums/cart-state.enum';
 import { DetectionService } from '../../detection';
 import { LayoutService } from '../../layout';
 import { ChannelDirectory } from '../../shops';
@@ -30,13 +32,21 @@ describe('WallService.wall', () => {
         }),
     } as unknown as LayoutService;
     const detection = { streamUrl: (key: string) => `url-${key}` } as unknown as DetectionService;
-    const service = new WallService({} as ChannelDirectory, layout, detection);
+    const cart = {
+      get: (key: string) =>
+        key === 'a' ? { state: CartState.MISSING_ITEMS, pinned_item_name: 'Serum' } : null,
+    } as unknown as CartPoller;
+    const service = new WallService({} as ChannelDirectory, layout, detection, cart);
 
     const { tiles } = await service.wall();
 
     expect(tiles.map((t) => [t.key, t.visible, t.url])).toEqual([
       ['a', true, 'url-a'],
       ['c', false, 'url-c'],
+    ]);
+    expect(tiles.map((t) => [t.cart_state, t.pinned_item_name])).toEqual([
+      [CartState.MISSING_ITEMS, 'Serum'],
+      [null, null],
     ]);
   });
 });

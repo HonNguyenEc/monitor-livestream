@@ -185,7 +185,12 @@ export class BackendPlayUrlResolver implements PlatformResolver {
     }
     this.logger.log(`Play URL of ${shownId} (${where})`);
     return {
-      result: resolved([answer.playUrl], msgResolved(shownId, answer.title ?? ''), answer.title),
+      result: resolved(
+        [answer.playUrl],
+        msgResolved(shownId, answer.title ?? ''),
+        answer.title,
+        answer.sessionId,
+      ),
       ttlMs: liveTtlMs(answer.expiresAt, Date.now()),
     };
   }

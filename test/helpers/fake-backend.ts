@@ -29,6 +29,7 @@ export interface FakeBackendData {
   channels: unknown;
   board: unknown;
   playUrl: unknown;
+  sessionCart: unknown;
   /** Replaces the answer of a path ending with the key by a failure. */
   failures: Record<string, BackendRequestError>;
 }
@@ -44,6 +45,7 @@ export function fakeBackend(initial: Partial<FakeBackendData> = {}): {
     channels: { items: [] },
     board: { items: [] },
     playUrl: { session_id: '', is_live: false, play_url: '' },
+    sessionCart: { is_live: true, cart_count: 0 },
     failures: {},
     ...initial,
   };
@@ -55,6 +57,7 @@ export function fakeBackend(initial: Partial<FakeBackendData> = {}): {
     if (pathname.endsWith('/live-monitor/board')) return data.board;
     if (pathname.endsWith('/live-qc/channels')) return data.channels;
     if (pathname.endsWith('/play_url')) return data.playUrl;
+    if (pathname.endsWith('/session_cart')) return data.sessionCart;
     if (pathname.endsWith('/brands')) return data.brands;
     throw new Error(`Unexpected backend request ${pathname}`);
   });

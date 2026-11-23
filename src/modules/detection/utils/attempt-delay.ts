@@ -11,7 +11,11 @@ import { Observation } from './verdict-reducer';
 export const baseOfflineDelay = (platform: Platform): number => OFFLINE_DELAYS_MS[platform][0];
 
 /** Wait before the next attempt, by what this one found (the table in the contract); the raw observation counts, not the verdict the grace rule reports. `offlineMisses` is the offline misses in a row before this one. */
-export function delayAfter(platform: Platform, observation: Observation, offlineMisses = 0): number {
+export function delayAfter(
+  platform: Platform,
+  observation: Observation,
+  offlineMisses = 0,
+): number {
   if (observation.status === LiveStatus.NO_SIGNAL) return NO_SIGNAL_DELAY_MS;
   if (observation.status === LiveStatus.OFFLINE) {
     const steps = OFFLINE_DELAYS_MS[platform];

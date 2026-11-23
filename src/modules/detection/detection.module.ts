@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { BackendModule } from '../backend';
+import { CartModule } from '../cart';
 import { ClusterWindowModule } from '../cluster-window';
 import { DetectionStateModule } from '../detection-state';
 import { PlayersModule } from '../players';
@@ -21,6 +22,7 @@ import { StreamRefresher } from './services/stream-refresher';
   imports: [
     ShopsModule,
     BackendModule,
+    CartModule,
     DetectionStateModule,
     SettingsModule,
     ResolversModule,

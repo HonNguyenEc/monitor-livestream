@@ -1,3 +1,4 @@
+import { CartState } from '../../../common/enums/cart-state.enum';
 import { LiveKind } from '../../../common/enums/live-kind.enum';
 import { JobState } from '../../../common/enums/job-state.enum';
 import { LiveStatus } from '../../../common/enums/live-status.enum';
@@ -35,6 +36,21 @@ describe('toShopRow', () => {
       live_kind_by: null,
       cart: null,
     });
+  });
+
+  it('carries the cart it is given', () => {
+    const cart = {
+      state: CartState.OK,
+      count: 3,
+      pinned_item_id: '9',
+      pinned_item_name: 'Serum',
+      missing_item_ids: [],
+      extra_item_ids: [],
+      compared: true,
+      checked_at: '2026-11-23T01:00:00.000Z',
+    };
+
+    expect(toShopRow(SHOP, {}, IDLE_DETECTION, NO_KIND, cart).cart).toBe(cart);
   });
 
   it('reports the detection state of a running job', () => {

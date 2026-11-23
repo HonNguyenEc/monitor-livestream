@@ -2,6 +2,7 @@ import { API_PREFIX, FRAME_ROUTE, SHOPS_ROUTE } from '../../../common/constants/
 import { LiveKindVerdict } from '../../../common/live-kind/live-kind';
 import { Platform } from '../../../common/enums/platform.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
+import { LiveCart } from '../../cart';
 import { DetectionSnapshot } from '../../detection-state';
 import { ScheduleDto } from '../dtos/schedule.dto';
 import { SessionInfoDto } from '../dtos/session-info.dto';
@@ -18,6 +19,7 @@ export function toShopRow(
   cookies: CookieStore,
   detection: DetectionSnapshot,
   kind: LiveKindVerdict,
+  cart: LiveCart | null = null,
 ): ShopRowDto {
   return {
     key: shop.key,
@@ -38,7 +40,7 @@ export function toShopRow(
     title: detection.title,
     live_kind: kind.kind,
     live_kind_by: kind.by,
-    cart: null,
+    cart,
   };
 }
 
@@ -55,9 +57,10 @@ export function toShopDetail(
   detection: DetectionSnapshot,
   kind: LiveKindVerdict,
   backend?: BackendDetailParts,
+  cart: LiveCart | null = null,
 ): ShopDetailDto {
   return {
-    ...toShopRow(shop, cookies, detection, kind),
+    ...toShopRow(shop, cookies, detection, kind, cart),
     config: toShopConfig(shop),
     session: backend?.session ?? null,
     schedules: backend?.schedules ?? [],

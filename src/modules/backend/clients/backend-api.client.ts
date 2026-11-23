@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 
 import {
   BOARD_DATE_PARAM,
@@ -7,13 +7,23 @@ import {
   CHANNELS_PATH,
   PLAY_URL_SESSION_PARAM,
   playUrlPath,
+  sessionCartPath,
 } from '../constants/backend.constants';
 import { AuthenticatedBackendTransport } from './authenticated-backend.transport';
 import { BackendChannel } from '../models/backend-channel.model';
 import { BackendBrand } from '../models/backend-brand.model';
 import { BackendSchedule } from '../models/backend-schedule.model';
+import { BackendAuthError } from '../errors/backend-auth.error';
+import { BackendRequestError } from '../errors/backend-request.error';
 import { PlayUrlAnswer } from '../models/play-url-answer.model';
-import { readBoard, readBrands, readChannels, readPlayUrl } from '../utils/backend-answers';
+import { SESSION_NOT_CHECKABLE, SessionCartResult } from '../models/session-cart-answer.model';
+import {
+  readBoard,
+  readBrands,
+  readChannels,
+  readPlayUrl,
+  readSessionCart,
+} from '../utils/backend-answers';
 
 /**
  * The reads the QC tool makes of livestream-backend, as in `BackendClient` of backend_client.py.
@@ -47,5 +57,26 @@ export class BackendApiClient {
   ): Promise<PlayUrlAnswer> {
     const query = { [PLAY_URL_SESSION_PARAM]: sessionId };
     return readPlayUrl(await this.transport.get(playUrlPath(brandId), query, timeoutMs, signal));
+  }
+
+  /** What is in the cart of a live session; SESSION_NOT_CHECKABLE on a 400 or 403, which no retry changes. */
+  async sessionCart(
+    brandId: string,
+    sessionId: string,
+    signal?: AbortSignal,
+  ): Promise<SessionCartResult> {
+    const query = { [PLAY_URL_SESSION_PARAM]: sessionId };
+    try {
+      return readSessionCart(
+        await this.transport.get(sessionCartPath(brandId), query, undefined, signal),
+      );
+    } catch (error) {
+      const refused =
+        error instanceof BackendRequestError &&
+        !(error instanceof BackendAuthError) &&
+        (error.status === HttpStatus.BAD_REQUEST || error.status === HttpStatus.FORBIDDEN);
+      if (refused) return SESSION_NOT_CHECKABLE;
+      throw error;
+    }
   }
 }

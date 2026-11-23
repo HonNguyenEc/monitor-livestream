@@ -11,6 +11,7 @@ import { ChannelCacheRepository } from './repositories/channel-cache.repository'
 import { BackendSessionRepository } from './repositories/backend-session.repository';
 import { BackendConnectionService } from './services/backend-connection.service';
 import { BackendPlayUrlGateway } from './services/backend-play-url.gateway';
+import { BackendSessionCartGateway } from './services/backend-session-cart.gateway';
 import { BackendSessionService } from './services/backend-session.service';
 import { BackendSyncStore } from './services/backend-sync-store.service';
 import { BackendSyncService } from './services/backend-sync.service';
@@ -30,7 +31,8 @@ import { BackendSyncService } from './services/backend-sync.service';
     BackendSyncStore,
     BackendSyncService,
     BackendPlayUrlGateway,
+    BackendSessionCartGateway,
   ],
-  exports: [BackendSyncStore, BackendPlayUrlGateway],
+  exports: [BackendSyncStore, BackendPlayUrlGateway, BackendSessionCartGateway],
 })
 export class BackendModule {}

@@ -8,7 +8,7 @@ import { ReasonCode } from '../../../common/enums/reason-code.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { safeErrorMessage } from '../../../common/utils/safe-error-message';
 import { retryDelayMs } from '../../../common/utils/retry-delay';
-import { DetectionSnapshot } from '../../detection-state';
+import { DetectionSnapshot, isJobRunning } from '../../detection-state';
 import { Channel, isCookieStoreUnreadable } from '../../shops';
 import {
   COOKIE_PARK_AFTER_MISSES,
@@ -38,7 +38,7 @@ const ENDED = null;
 type Delay = number | typeof ENDED;
 
 type ResolveStep =
-  | { kind: 'url'; url: string; title: string | null }
+  | { kind: 'url'; url: string; title: string | null; sessionId?: string }
   | { kind: 'miss'; observation: Observation; cookie?: string }
   | { kind: 'cancelled' };
 
@@ -53,6 +53,8 @@ export class DetectionJob {
   private readonly key: string;
   private readonly platform: Platform;
   private readonly startEpoch: number | null;
+  /** Set for a Shopee Open API channel only: the brand its live cart is read from. */
+  private readonly cartBrandId: string | undefined;
   private verdict: VerdictState = NO_VERDICT;
   private attempts = 0;
   private cookieMisses = 0;
@@ -60,6 +62,8 @@ export class DetectionJob {
   private offlineMisses = 0;
   private offlineWait = false;
   private brandId: string | undefined;
+  /** Unmasked backend session id of the live the last resolve found; null when it had none. */
+  private sessionId: string | null = null;
   streamUrl: string | null = null;
   private done: Promise<void> = Promise.resolve();
 
@@ -83,6 +87,7 @@ export class DetectionJob {
     this.platform = channel.platform;
     this.brandId = channel.scheduleBrandId;
     this.startEpoch = channel.source === ShopSource.BACKEND ? ctx.loginEpoch() : null;
+    this.cartBrandId = channel.source === ShopSource.BACKEND ? channel.brandId : undefined;
   }
 
   /** Settles when the loop is over and it has asked for the processes it started to be killed. Never rejects. */
@@ -101,6 +106,7 @@ export class DetectionJob {
 
   stop(): void {
     this.controller.abort();
+    this.ctx.cart.drop(this.key);
   }
 
   private get signal(): AbortSignal {
@@ -118,6 +124,8 @@ export class DetectionJob {
       }
     } catch (error) {
       this.logger.error(`Job of ${this.key} stopped: ${safeErrorMessage(error)}`);
+    } finally {
+      this.ctx.cart.drop(this.key);
     }
   }
 
@@ -166,6 +174,7 @@ export class DetectionJob {
     if (step.kind === 'miss') return this.afterMiss(channel, step.observation, step.cookie);
     this.cookieMisses = 0;
     this.streamUrl = step.url;
+    this.sessionId = step.sessionId ?? null;
     this.write({ title: step.title });
     return this.detect(channel, step.url, detector);
   }
@@ -195,7 +204,7 @@ export class DetectionJob {
     if (result.ok) {
       const [url] = result.urls;
       return url
-        ? { kind: 'url', url, title: result.title }
+        ? { kind: 'url', url, title: result.title, sessionId: result.sessionId }
         : miss(LiveStatus.UNKNOWN, ReasonCode.NO_STREAM_URL);
     }
     const verdict = failureVerdict(result);
@@ -330,7 +339,19 @@ export class DetectionJob {
   }
 
   private write(changes: Partial<DetectionSnapshot>): void {
-    if (!this.signal.aborted) this.ctx.store.update(this.key, changes);
+    if (this.signal.aborted) return;
+    this.syncCart(this.ctx.store.update(this.key, changes));
+  }
+
+  /** The cart is read while the job sees the live and holds the session id that resolved it. */
+  private syncCart(snapshot: DetectionSnapshot): void {
+    if (this.cartBrandId === undefined) return;
+    const live = snapshot.status === LiveStatus.LIVE && isJobRunning(snapshot);
+    if (live && this.sessionId) {
+      this.ctx.cart.track(this.key, { brandId: this.cartBrandId, sessionId: this.sessionId });
+    } else {
+      this.ctx.cart.drop(this.key);
+    }
   }
 }
 

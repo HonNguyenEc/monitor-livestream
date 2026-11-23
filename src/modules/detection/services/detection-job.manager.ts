@@ -12,6 +12,7 @@ import { safeErrorMessage } from '../../../common/utils/safe-error-message';
 import { DATA_DIR } from '../../../config/data-dir.module';
 import { framePathOf } from '../../../config/runtime-artifacts';
 import { BackendSyncStore } from '../../backend';
+import { CartPoller } from '../../cart';
 import { ClusterWindowService } from '../../cluster-window';
 import { DetectionSnapshot, DetectionStateStore } from '../../detection-state';
 import { ResolverService } from '../../resolvers';
@@ -46,6 +47,7 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
     backend: BackendSyncStore,
     @Inject(DATA_DIR) dataDir: string,
     private readonly clusterWindow: ClusterWindowService,
+    cart: CartPoller,
   ) {
     this.context = {
       store,
@@ -53,6 +55,7 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
       resolver,
       settings,
       detectors,
+      cart,
       loginEpoch: () => backend.epoch,
       isOnAir: (brandId) => backend.onAirSchedule(brandId) !== null,
       framePathOf: (key) => framePathOf(dataDir, key),

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
+import { CartPoller } from '../../cart';
 import { DetectionService } from '../../detection';
 import { LayoutService } from '../../layout';
 import { ChannelDirectory } from '../../shops';
@@ -12,6 +13,7 @@ export class WallService {
     private readonly directory: ChannelDirectory,
     private readonly layoutService: LayoutService,
     private readonly detection: DetectionService,
+    private readonly cart: CartPoller,
   ) {}
 
   /** Reads only: lists live channels, each with the URL its job last resolved, never a new resolve. */
@@ -23,12 +25,15 @@ export class WallService {
       detector,
       tiles: tiles
         .filter((tile) => tile.live)
-        .map((tile) => ({
-          ...tile,
-          url: this.detection.streamUrl(tile.key),
-          cart_state: null,
-          pinned_item_name: null,
-        })),
+        .map((tile) => {
+          const cart = this.cart.get(tile.key);
+          return {
+            ...tile,
+            url: this.detection.streamUrl(tile.key),
+            cart_state: cart?.state ?? null,
+            pinned_item_name: cart?.pinned_item_name ?? null,
+          };
+        }),
     };
   }
 

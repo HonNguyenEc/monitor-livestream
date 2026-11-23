@@ -9,6 +9,8 @@ export interface ResolveSuccess {
   detail: string;
   /** The live's title as the platform gave it; null when the source has none (yt-dlp). */
   title: string | null;
+  /** The unmasked backend session id of a backend resolve; absent for every other source. */
+  sessionId?: string;
 }
 
 export interface ResolveFailure {
@@ -20,8 +22,13 @@ export interface ResolveFailure {
 
 export type ResolveResult = ResolveSuccess | ResolveFailure;
 
-export function resolved(urls: string[], detail: string, title?: unknown): ResolveSuccess {
-  return { ok: true, urls, detail, title: liveTitle(title) };
+export function resolved(
+  urls: string[],
+  detail: string,
+  title?: unknown,
+  sessionId?: string,
+): ResolveSuccess {
+  return { ok: true, urls, detail, title: liveTitle(title), ...(sessionId && { sessionId }) };
 }
 
 export function failed(code: ResolveFailureCode, message: string): ResolveFailure {
