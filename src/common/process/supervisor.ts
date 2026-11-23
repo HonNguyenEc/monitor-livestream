@@ -25,7 +25,14 @@ export function superviseWorker(
   let stopping = false;
 
   const launch = (): void => {
-    const worker = start();
+    let worker: ChildProcess;
+    try {
+      worker = start();
+    } catch (error) {
+      logger.error('Cannot start the worker', error instanceof Error ? error.stack : String(error));
+      onWorkerEnd(null, null);
+      return;
+    }
     child = worker;
     let ended = false;
     const onEnd = (code: number | null, signal: NodeJS.Signals | null): void => {

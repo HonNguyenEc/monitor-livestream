@@ -1,4 +1,12 @@
-import { closeSync, fstatSync, mkdirSync, openSync, renameSync, writeSync } from 'node:fs';
+import {
+  appendFileSync,
+  closeSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  renameSync,
+  writeSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { ConsoleLogger } from '@nestjs/common';
 
@@ -100,4 +108,33 @@ export function redirectOutputToLogFile(
       return undefined;
     }
   }
+}
+
+/**
+ * For a process that shares the log with the one that rotates it: every write is its own open, append
+ * and close, because a handle held here would pin the rotated file and make the next rename fail on Windows.
+ */
+export function redirectOutputToSharedLogFile(logDir: string, fallbackLogDir: string): void {
+  const usable = [logDir, fallbackLogDir].find((dir) => {
+    try {
+      mkdirSync(dir, { recursive: true });
+      appendFileSync(join(dir, LOG_FILE), '');
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  if (usable === undefined) return;
+  const path = join(usable, LOG_FILE);
+  const write = ((chunk: string | Uint8Array, ...rest: unknown[]): boolean => {
+    try {
+      appendFileSync(path, chunk);
+    } catch {
+      // A locked or full log loses the line, not the supervisor.
+    }
+    rest.find((arg): arg is () => void => typeof arg === 'function')?.();
+    return true;
+  }) as typeof process.stdout.write;
+  process.stdout.write = write;
+  process.stderr.write = write;
 }

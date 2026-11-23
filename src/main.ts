@@ -13,11 +13,11 @@ import {
   BOOTSTRAP_LOG_CONTEXT,
   LISTEN_HOST,
   LOG_FOLDER,
-  PORT_IN_USE_ERROR_CODE,
-  PORT_IN_USE_EXIT_CODE,
 } from './common/constants/app.constants';
+import { exitCodeFor } from './common/logging/exit-code';
 import { logFatalAndExit, logFatalErrors } from './common/logging/fatal-errors';
 import { redirectOutputToLogFile } from './common/logging/log-file';
+import { exitWhenParentGone } from './common/process/parent-watch';
 import { WORKER_ENV_VALUE, WORKER_ENV_VAR } from './common/process/process.constants';
 import { runSupervisor } from './common/process/run-supervisor';
 import { configureApp, createFastifyAdapter } from './app.setup';
@@ -41,6 +41,7 @@ async function bootstrap(): Promise<void> {
   if (packaged) {
     logFatalErrors();
     logPackagedEnvironment();
+    exitWhenParentGone((code) => process.exit(code));
   }
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
@@ -64,11 +65,5 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((error: unknown) =>
-  logFatalAndExit(
-    BOOTSTRAP_FAILED_MESSAGE,
-    error,
-    (error as NodeJS.ErrnoException).code === PORT_IN_USE_ERROR_CODE
-      ? PORT_IN_USE_EXIT_CODE
-      : undefined,
-  ),
+  logFatalAndExit(BOOTSTRAP_FAILED_MESSAGE, error, exitCodeFor(error)),
 );
