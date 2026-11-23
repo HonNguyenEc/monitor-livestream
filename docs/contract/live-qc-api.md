@@ -477,11 +477,11 @@ AI title rules (case-insensitive, after trimming and collapsing whitespace); eac
 
 ### Wall tile rule
 
-As in the Python tool, a channel has a wall tile only while its job runs (`retrying`, `waiting`, `checking_image` or `playing`). A channel without a running job is not in `tiles` of `GET /settings/layout` or `GET /wall`. Live channels come first, then the others in the order their jobs started; with `live_only`, only live ones are listed. A tile of a channel that no longer exists is not listed.
+As in the Python tool, a channel has a wall tile only while its job runs (`retrying`, `waiting`, `checking_image` or `playing`). A channel without a running job is not in `tiles` of `GET /settings/layout` or `GET /wall`. Live channels come first, then the others in the order their jobs started; with `live_only`, only live ones are listed. A tile of a channel that no longer exists is not listed. `GET /wall` narrows this list further to live channels (see Wall); `GET /settings/layout` keeps the full list, as it previews the desktop mpv window.
 
 ### Wall
 
-- `GET /wall` and `GET /settings/layout` list tiles by the wall tile rule above. A live tile's `url` is the stream URL its job resolved last; the read never resolves. A tile that is not live has `url: null`.
+- `GET /settings/layout` lists tiles by the wall tile rule above. `GET /wall` lists only the live ones, in the same order, so the admin count of channels is the number of live channels; `visible` is the one the layout gives the tile. A channel that just dropped stays listed until its live status ends (the live grace). Every tile of `GET /wall` has the stream URL its job resolved last (`null` until a resolve lands); the read never resolves.
 - `POST /wall/:key/refresh` resolves a new URL now, for any existing channel, with or without a job. Callers that arrive while a resolve of the same key runs share it. A running job keeps the new URL for the next viewers. When nothing resolves (not live, a failed lookup, an unreadable cookie file), the answer is `502 STREAM_UNAVAILABLE`.
 
 ### Reads have no side effects
@@ -564,3 +564,4 @@ All pages sit under one parent nav item, "Monitor Livestream", and are open to a
 - v1 + mpv IPC retry: while a player plays, a frame-count request that fails or times out is retried twice (5 s apart) before the run counts as lost frames, so a loaded machine or network no longer ends `live` early. Response shapes are unchanged.
 - v1 + monitor restart: the monitor selection survives a service restart (Monitor). Response shapes are unchanged.
 - v1 + monitor owns jobs: while the monitor runs, each pass stops every running job outside the selection, standalone ones included (a standalone start for a key outside the selection ends at the next pass). Response shapes are unchanged.
+- v1 + live-only wall: `GET /wall` lists only live channels; `GET /settings/layout` and the desktop mpv window are unchanged. Response shapes are unchanged.
