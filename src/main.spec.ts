@@ -1,3 +1,4 @@
+import { PORT_IN_USE_EXIT_CODE } from './common/constants/app.constants';
 import { WORKER_ENV_VAR } from './common/process/process.constants';
 
 describe('main', () => {
@@ -40,5 +41,24 @@ describe('main', () => {
     delete process.env[WORKER_ENV_VAR];
     const source = await load(false);
     expect(source.runWorker).toHaveBeenCalledWith(false);
+  });
+
+  it('exits with the port-in-use code when the worker fails to listen', async () => {
+    jest.resetModules();
+    const logFatalAndExit = jest.fn();
+    jest.doMock('node:sea', () => ({ isSea: () => false }));
+    jest.doMock('./common/logging/fatal-errors', () => ({ logFatalAndExit }));
+    jest.doMock('./worker', () => ({
+      runWorker: jest
+        .fn()
+        .mockRejectedValue(Object.assign(new Error('listen'), { code: 'EADDRINUSE' })),
+    }));
+    await import('./main');
+    await settle();
+    expect(logFatalAndExit).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(Error),
+      PORT_IN_USE_EXIT_CODE,
+    );
   });
 });
