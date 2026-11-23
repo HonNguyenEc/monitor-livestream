@@ -8,7 +8,7 @@ Nguồn chính xác nhất vẫn là code và contract. Khi tài liệu này kh�
 - OpenAPI sinh từ code: [openapi/live-qc.json](openapi/live-qc.json)
 - README: [../README.md](../README.md)
 
-> **Về tên gọi.** Sản phẩm trước đây tên là "Live QC", nay gọi là **Monitor Livestream**. Một số định danh kỹ thuật cố ý giữ tên cũ để các bản đã cài trên máy operator và hai repo kia vẫn chạy được: `product: "live-qc"` trong `/health`, thư mục dữ liệu `LiveQC`, file `live-qc-service.exe`, installer `LiveQC-Setup-<version>.exe`, các route `/dashboard/live-qc/...` bên admin, module `live_qc` và route `/api/v1/live-qc/installer` bên backend. Khi viết code, giữ nguyên các định danh này.
+> **Về tên gọi.** Sản phẩm trước đây tên là "Live QC", nay gọi là **Monitor Livestream**. Một số định danh kỹ thuật cố ý giữ tên cũ để các bản đã cài trên máy operator và hai repo kia vẫn chạy được: `product: "live-qc"` trong `/health`, thư mục dữ liệu `LiveQC`, file `live-qc-service.exe`, installer `LiveQC-Setup-<version>-<env>.exe`, các route `/dashboard/live-qc/...` bên admin, module `live_qc` và route `/api/v1/live-qc/installer` bên backend. Khi viết code, giữ nguyên các định danh này.
 
 ---
 
@@ -24,7 +24,7 @@ Monitor Livestream giúp operator theo dõi nhiều livestream TikTok và Shopee
 Đặc điểm triển khai:
 
 - Service chạy **trên chính máy Windows của operator**, chỉ lắng nghe ở `127.0.0.1` (mặc định cổng `8765`). Không có bản deploy lên server.
-- Operator cài service bằng một **installer per-user** (`LiveQC-Setup-<version>.exe`), tải về qua livestream-backend. Cài không cần quyền admin, service tự chạy khi đăng nhập Windows.
+- Operator cài service bằng một **installer per-user** (`LiveQC-Setup-<version>-<env>.exe`), tải về qua livestream-backend. Cài không cần quyền admin, service tự chạy khi đăng nhập Windows.
 - Giao diện nằm trong **livestream-admin** (React). Trang admin mở trong trình duyệt và gọi thẳng service ở `http://127.0.0.1:8765`.
 
 Repo này còn chứa công cụ Python cũ (`livestream_qc/`, `web/`, `server.py`...), bản tham chiếu mà service TypeScript được port từ đó. Bản Python không được đóng gói hay phát hành; nó được gỡ ở nhánh cuối `feature/duypham-ts-remove-python`, chỉ merge sau khi chạy song song.
@@ -132,14 +132,14 @@ Code nằm trong [../src/](../src/). Quy ước chung:
 ### 4.1 Cài đặt và khởi động
 
 1. Operator mở một trang Monitor Livestream trong admin. Banner gọi `GET /health` định kỳ. Nếu gọi lỗi, hoặc trả lời mà không có `product: "live-qc"` (một chương trình khác đang giữ cổng), banner báo service chưa chạy và hiện nút tải installer. Nếu `version` thấp hơn `LIVE_QC_MIN_SERVICE_VERSION` trong code admin thì banner báo cần cập nhật.
-2. Nút tải gọi livestream-backend `GET /api/v1/live-qc/installer` (xem 4.10), trình duyệt tải `LiveQC-Setup-<version>.exe`.
+2. Nút tải gọi livestream-backend `GET /api/v1/live-qc/installer` (xem 4.10), trình duyệt tải `LiveQC-Setup-<version>-<env>.exe`.
 3. Installer (Inno Setup, [../scripts/package/installer.iss](../scripts/package/installer.iss)) cài per-user vào `%LOCALAPPDATA%\Programs\LiveQC`, không cần quyền admin. Bản build chưa ký số, nên Windows SmartScreen sẽ cảnh báo ("More info" → "Run anyway").
 4. Installer ghi giá trị `LiveQC` vào `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, nên service chạy mỗi lần đăng nhập Windows. Đây là tiến trình đăng nhập, **không phải Windows Service**: service chạy ở session 0 không mở được cửa sổ mpv trên desktop.
 5. Khi nâng cấp, installer dừng service của **chính user đó** (`taskkill` lọc theo `USERNAME`), chờ tối đa 5 s cho tiến trình thoát rồi mới thay file; mpv/FFmpeg mồ côi chạy từ thư mục cài cũng bị dừng. Khi gỡ cài đặt cũng làm như vậy, nhưng chỉ sau khi operator đã xác nhận gỡ. Thư mục dữ liệu được giữ lại, trừ khi user đồng ý xoá.
 6. Khi chạy, [../src/main.ts](../src/main.ts):
    - xác định thư mục dữ liệu: bản đóng gói (Node SEA) dùng `%LOCALAPPDATA%\LiveQC\data`, chạy từ source dùng thư mục gốc repo;
    - bản đóng gói chuyển stdout/stderr vào `logs/live-qc.log` (nếu không ghi được thì dùng thư mục temp) và bắt lỗi fatal;
-   - đọc `.env` trong thư mục dữ liệu (`QC_PORT`, `ALLOWED_ORIGINS`, `AUTO_LIVES_BACKEND_URL`);
+   - đọc cấu hình theo thứ tự: biến môi trường của shell, `.env` trong thư mục dữ liệu (`QC_PORT`, `ALLOWED_ORIGINS`, `AUTO_LIVES_BACKEND_URL`), `environment.json` cạnh exe (chỉ bản đóng gói, do installer ghi theo môi trường), rồi mặc định trong code. Operator vẫn ghi đè được bằng `.env`;
    - đọc hoặc tạo mã truy cập trong `access_token.json`;
    - dựng app Fastify, gắn hook bảo vệ, Swagger ở `/docs` (bản đóng gói lấy Swagger UI từ thư mục `swagger-ui` cạnh file exe);
    - `listen` ở `127.0.0.1:<QC_PORT>`. Nếu cổng đã bị chiếm thì instance thứ hai log lỗi rồi thoát, nên mỗi máy chỉ có một service;
@@ -390,7 +390,7 @@ Mỗi trang poll đúng phần mình hiển thị, mặc định 5 s; banner hea
 
 ### 4.10 Tải installer qua backend
 
-1. Developer chạy `npm run package` trên máy Windows của mình. Kết quả nằm trong `build/installer/`: `LiveQC-Setup-<version>.exe` và `latest.json` (`{version, file_name, size_bytes, sha256}`). Build sẽ dừng nếu tên file không đạt quy tắc của backend.
+1. Developer chạy `npm run package -- --env=<dev|uat|prod>` trên máy Windows của mình (bắt buộc có `--env`). Giá trị `ALLOWED_ORIGINS` và `AUTO_LIVES_BACKEND_URL` của môi trường lấy từ `scripts/package/environments.json` và được ghi vào `environment.json` cạnh exe; môi trường chưa có giá trị thì build dừng ngay. Kết quả nằm trong `build/installer/`: `LiveQC-Setup-<version>-<env>.exe` và `latest.json` (`{version, environment, file_name, size_bytes, sha256}`; backend bỏ qua field `environment`). Build sẽ dừng nếu tên file không đạt quy tắc của backend.
 2. Super admin upload installer, **sau đó** mới upload `latest.json`, vào MinIO dưới `live-qc/installer/` (qua MinIO console hoặc `mc`; không có trang upload). Manifest phải lên sau cùng để không bao giờ phát một installer upload dở. Muốn rollback thì upload lại manifest cũ. Dev và production dùng bucket riêng.
 3. `GET /api/v1/live-qc/installer` nằm trên `shared_router`, nên mọi tài khoản đã đăng nhập đều gọi được. API trả `{version, file_name, size_bytes, sha256, download_url, expires_in}`. `download_url` là presigned link của MinIO với `Content-Disposition: attachment`, hiệu lực khoảng 900 s. Mỗi lần bấm, trang xin link mới.
 4. Chưa publish thì trả `404`. MinIO lỗi hoặc manifest sai thì trả `503`. File cài đặt không bao giờ đi qua API.
@@ -558,7 +558,7 @@ Trạng thái hiện tại: Phase 1 đến 7 đã xong và nằm trên chuỗi n
 - Installer đóng gói sẵn mpv 0.42.0 (`mpv\`) và FFmpeg LGPL (`tools\`) kèm license (`licenses\`), nhưng **không** kèm yt-dlp: TikTok chỉ có fallback yt-dlp khi operator tự đặt `yt-dlp.exe` vào `<data>/tools` hoặc `PATH`.
 - Installer chưa ký số; chưa kiểm tra trên máy sạch (SmartScreen, Defender).
 - Cửa sổ mpv desktop chạy trong PowerShell ẩn (WinForms qua `Add-Type`), mất khoảng 1 giây để mở lần đầu.
-- Bản cài không có cách đặt `ALLOWED_ORIGINS` hay `AUTO_LIVES_BACKEND_URL` theo môi trường, ngoài việc tự tạo `.env` trong thư mục dữ liệu.
+- Môi trường `uat` và `prod` trong `scripts/package/environments.json` chưa có giá trị nên chưa build được installer cho hai môi trường này.
 - Không giới hạn số job đồng thời (chỉ yt-dlp tối đa 2). Không tự restart khi crash; lựa chọn monitor mất sau khi restart.
 - Quy tắc lint "chỉ import qua `index.ts`" chưa bật, vì `eslint.config.mjs` được hook bảo vệ.
 - Parity trên stream thật mới chạy một lần trên máy dev (khoảng 1 giờ, 8 kênh); `live_only` và no_signal có chủ đích chưa thử riêng. Khi máy hoặc mạng quá tải, detector mpv của service rớt khỏi `live` sớm hơn bản Python (IPC không trả lời trong 3 s là mất frame).
@@ -596,7 +596,7 @@ npm run lint
 npm test               # unit + e2e (Fastify inject), mạng thật bị chặn
 npm run build
 npm run openapi:export # build rồi ghi docs/openapi/live-qc.json
-npm run package        # build/installer/LiveQC-Setup-<version>.exe + latest.json
+npm run package -- --env=dev   # build/installer/LiveQC-Setup-<version>-dev.exe + latest.json
 ```
 
 - **Thư mục dữ liệu khi dev** là gốc repo: `shops.json` của repo được dùng thật, các file bí mật bị git-ignore. Tạo `.env` từ `.env.example` nếu cần (`QC_PORT`, `AUTO_LIVES_BACKEND_URL`, `ALLOWED_ORIGINS`). Biến môi trường của shell sẽ ghi đè `.env`. Khi chạy song song với bản Python (cổng 8765), đặt `QC_PORT=8766` cho service.
@@ -604,4 +604,4 @@ npm run package        # build/installer/LiveQC-Setup-<version>.exe + latest.jso
 - **Đổi shape API:** sửa [contract/live-qc-api.md](contract/live-qc-api.md) trước (hoặc trong cùng commit), rồi sửa DTO, rồi chạy `npm run openapi:export` và commit `docs/openapi/live-qc.json`. Test `test/openapi.e2e-spec.ts` sẽ fail nếu file đã commit khác với tài liệu mà code sinh ra. Bên admin sinh lại type bằng `npm run live-qc:types`.
 - **Test:** unit test nằm cạnh code (`*.spec.ts`), e2e ở [../test/](../test/) (`*.e2e-spec.ts`). Test app thay mọi client gọi ra ngoài, runner, player và FFmpeg bằng fake. Bất kỳ `fetch` nào tới host không phải loopback sẽ làm test fail. Một test persistence của `ChildProcessRegistry` đôi khi flaky khi chạy cả suite dưới tải nặng, nhưng chạy riêng thì pass.
 - **Chạy bản Python tham chiếu** (cho parity): checkout `master` (`f84ae25`) vào một worktree riêng và làm theo README ở đó, chạy `python server.py` với `QC_PORT=8767` (cổng 8765 có thể đang bị bản service đã cài chiếm); service chạy với `QC_PORT=8766`.
-- **Phát hành installer:** build bằng `npm run package`, sau đó super admin upload lên MinIO theo thứ tự installer rồi `latest.json` (xem 4.10).
+- **Phát hành installer:** build bằng `npm run package -- --env=<env>`, sau đó super admin upload lên MinIO theo thứ tự installer rồi `latest.json` (xem 4.10).

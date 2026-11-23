@@ -22,6 +22,7 @@ export const CORS_ALLOWED_HEADERS = ['Content-Type', 'Authorization'];
 export const APP_DATA_FOLDER = 'LiveQC';
 export const DATA_FOLDER = 'data';
 export const ENV_FILE = '.env';
+export const ENVIRONMENT_FILE = 'environment.json';
 export const LOG_FOLDER = 'logs';
 export const LOG_FILE = 'live-qc.log';
 export const ROTATED_LOG_SUFFIX = '.1';

@@ -18,6 +18,7 @@ import {
   TOOLS_FOLDER,
   VERSION,
 } from './package.constants.mjs';
+import { ENVIRONMENT, writeEnvironmentFile } from './environment.mjs';
 
 const ISS_PATH = join(ROOT, 'scripts', 'package', 'installer.iss');
 const INNO_FOLDER = 'Inno Setup 6';
@@ -54,7 +55,7 @@ function assertPublishable(fileName) {
   }
 }
 
-const baseName = `${INSTALLER_BASENAME}-${VERSION}`;
+const baseName = `${INSTALLER_BASENAME}-${VERSION}-${ENVIRONMENT}`;
 const fileName = `${baseName}.exe`;
 assertPublishable(fileName);
 
@@ -62,6 +63,7 @@ if (!existsSync(join(EXE_DIR, EXE_NAME))) {
   throw new Error(`${join(EXE_DIR, EXE_NAME)} is missing; run npm run package:exe first`);
 }
 
+writeEnvironmentFile(EXE_DIR);
 rmSync(INSTALLER_DIR, { recursive: true, force: true });
 mkdirSync(INSTALLER_DIR, { recursive: true });
 execFileSync(
@@ -87,6 +89,7 @@ execFileSync(
 const installer = readFileSync(join(INSTALLER_DIR, fileName));
 const manifest = {
   version: VERSION,
+  environment: ENVIRONMENT,
   file_name: fileName,
   size_bytes: installer.length,
   sha256: createHash('sha256').update(installer).digest('hex'),
