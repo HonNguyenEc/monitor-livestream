@@ -160,6 +160,7 @@ Every non-2xx response has the same envelope as livestream-backend, so `getDetai
 | `reason_code` | `not_live`, `no_stream_url`, `cookie_missing`, `cookie_invalid`, `cookie_store_unreadable`, `seller_center_no_access`, `invalid_live_url`, `missing_user_id`, `lookup_failed`, `platform_unreachable`, `backend_not_connected`, `backend_error`, `unsupported`, `tool_missing`, `player_failed`, `no_frames`, `internal_error` (see Detection behaviour) |
 | `detector`  | `mpv`, `ffmpeg`                                                                                                                                                                     |
 | `live_kind` | `ai` (our AI avatar hosts the live), `human` |
+| `cart_state` | `ok`, `empty`, `missing_items`, `unknown` (see Live cart) |
 | `aspect`    | `9:16`, `16:9`, `3:4`, `1:1`                                                                                                                                                        |
 
 ## Endpoints
@@ -205,6 +206,18 @@ ShopRow = {
   title: string | null;       // title of the live the running job last resolved (one line, at most 200 characters); null without a job, before its first resolve, for a stream found by yt-dlp, and after the job finds the channel not live (the title is that of the live now)
   live_kind: LiveKind | null; // who hosts the live, see "Live kind"; null when nothing says
   live_kind_by: string | null; // what decided live_kind: `schedule`, the id of the AI title rule, or `title` when no rule matched
+  cart: Cart | null;          // the live's cart and pinned product, see "Live cart"; null = not checked for this channel
+}
+
+Cart = {
+  state: CartState;                  // the verdict, see "Live cart"
+  count: number;                     // products in the cart at the last good poll
+  pinned_item_id: string | null;     // product pinned in the live now; null when none or when the pin could not be read
+  pinned_item_name: string | null;   // its name; null when the backend could not tell
+  missing_item_ids: string[];        // in the scheduled item set, not in the cart; meaningful only when `compared` is true, else []
+  extra_item_ids: string[];          // in the cart, not in the scheduled item set; meaningful only when `compared` is true, else []
+  compared: boolean;                 // false when the backend had no complete item set to compare with
+  checked_at: string;                // ISO time of the last good poll (the backend's `checked_at`)
 }
 // frame_url is non-null exactly when GET /shops/:key/frame returns an image; its `t` query changes with every new frame.
 // Load the image with GET /shops/:key/frame through the API client, so its base URL (and the dev proxy) applies.
@@ -277,7 +290,9 @@ LayoutSnapshot = { settings: LayoutSettings; screen: Area; area: Area; aspects: 
 // visible: false for a tile past rows x columns (tiles are counted in the order listed).
 
 Wall = { settings: { rows; columns; gap; aspect; live_only }; detector: Detector;
-         tiles: { key; label; live; visible; title; live_kind; live_kind_by; url: string | null }[] }  // url: signed HTTP-FLV, expires
+         tiles: { key; label; live; visible; title; live_kind; live_kind_by; url: string | null;
+                  cart_state: CartState | null; pinned_item_name: string | null }[] }  // url: signed HTTP-FLV, expires
+// cart_state and pinned_item_name are `cart.state` and `cart.pinned_item_name` of the same channel's ShopRow (null when `cart` is null), for the tile badge. The tiles of `GET /settings/layout` do not carry them.
 ```
 
 ## Detection behaviour
@@ -475,6 +490,23 @@ AI title rules (case-insensitive, after trimming and collapsing whitespace); eac
 
 `title` is what the platform returned on the job's last successful resolve (TikTok room API, Seller Center session info, backend `play_url`). A stream found by yt-dlp has no title. The job clears it when an attempt finds the channel not live, so a live that ended keeps no title; a backend channel is still labelled by its on-air schedule. Ids of rules in use are never renamed.
 
+### Live cart
+
+For a live, the service tells the operator what is in the cart, which product is pinned, and how the cart differs from the item set the backend applies. The facts come from livestream-backend `GET /brands/{brand_id}/livestream/session_cart?session_id=` (its contract is in the backend handover note); the service never reads Shopee for this.
+
+- **Scope.** Only Shopee Open API channels (`source: "backend"`) are checked. `cart` is `null` for every other row (manual Shopee rows with a Seller Center cookie, TikTok rows), and `null` means "not checked for this channel", never "empty cart".
+- **When.** A channel is polled only while its detection job sees it live (`status: "live"`, job running), with the session id of that live, every 90 s from the moment the job reports live. When the channel is no longer live, the job ends or the backend session ends, `cart` goes back to `null` at once and the next live starts fresh. Reads of `GET /shops` never poll (Reads have no side effects); the sync loop's poll does.
+- **State.** `cart.state` is decided by the last good poll:
+  - `empty`: the backend said `is_live` with `cart_count` 0 on 2 consecutive polls (the first empty poll alone is `unknown`, which hides the moment right after a live starts or an item set is applied);
+  - `missing_items`: `compared` is true, `cart_count` is above 0 and `missing_item_ids` is not empty;
+  - `ok`: `compared` is true, `cart_count` is above 0 and nothing is missing. `extra_item_ids` never changes the state: an operator may add products;
+  - `unknown`: anything else, so no warning is raised on a guess: the first empty poll, a cart that was not compared (`compared: false`), a poll where the backend answered `is_live: false` (the debounce restarts), and a failed poll.
+- **Failed poll.** A network error, a `502` from the backend, or a refused or expired backend session does not clear `cart`: the last good values stay, `state` becomes `unknown` and `checked_at` keeps the time of the last good poll, so the admin can show how old the data is. A failure before the first good poll leaves `cart` `null`. The next good poll restores the state. A failed poll does not count towards the 2 empty polls and resets that count.
+- **`compared`.** Copied from the backend. When it is `false`, `missing_item_ids` and `extra_item_ids` are `[]` and must not be read as "nothing is missing".
+- **Item set.** The set compared against is the backend's choice (the brand's active item set, else the set of the brand's latest active schedule holding this session); the service does not choose or send one.
+- **Pin.** `pinned_item_id` and `pinned_item_name` are `null` when nothing is pinned or when the backend could not read the pin; the admin cannot tell the two apart.
+- **Ids** are strings, in the backend's order, without duplicates.
+
 ### Wall tile rule
 
 As in the Python tool, a channel has a wall tile only while its job runs (`retrying`, `waiting`, `checking_image` or `playing`). A channel without a running job is not in `tiles` of `GET /settings/layout` or `GET /wall`. Live channels come first, then the others in the order their jobs started; with `live_only`, only live ones are listed. A tile of a channel that no longer exists is not listed. `GET /wall` narrows this list further to live channels (see Wall); `GET /settings/layout` keeps the full list, as it previews the desktop mpv window.
@@ -495,9 +527,9 @@ All pages sit in a `live-qc` nav group, each on its own route. Each page polls o
 | Page (route)                                       | Shows                                                                                           | APIs                                                                                                                          |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | Channels `/dashboard/live-qc/channels`             | channel list from the backend (`GET /live-qc/channels`: platform, name, brand, source, active switch), merged with the live state of the service by `channel_id` (Admin join); filters, start/stop monitoring for all or ticked channels | backend `GET /live-qc/channels`; service `GET /shops`, `GET /monitor`, `POST /monitor/start`, `POST /monitor/stop`; admin edit/delete: backend `PATCH` / `DELETE /live-qc/channels/{id}` |
-| Channel detail `/dashboard/live-qc/channels/:key`  | tabs: overview (status, frame, start/stop detection), session & schedules, config (edit name/brand/active and delete for manual rows, admin only; refresh cookie for a Shopee manual row) | `GET /shops/:key`, `GET /shops/:key/frame`, `POST /shops/:key/detection/start\|stop`; backend `PATCH` / `DELETE /live-qc/channels/{id}` (`channel_id` of the row); `POST /shopee/seller-account` to refresh an expired cookie |
+| Channel detail `/dashboard/live-qc/channels/:key`  | tabs: overview (status, frame, cart and pinned product from `cart`, start/stop detection), session & schedules, config (edit name/brand/active and delete for manual rows, admin only; refresh cookie for a Shopee manual row) | `GET /shops/:key`, `GET /shops/:key/frame`, `POST /shops/:key/detection/start\|stop`; backend `PATCH` / `DELETE /live-qc/channels/{id}` (`channel_id` of the row); `POST /shopee/seller-account` to refresh an expired cookie |
 | Add channel `/dashboard/live-qc/channels/new`      | admin only: a TikTok username, or a Shopee cookie (the admin calls the service first, then the backend with the ids it returned) | brand_tiktok rows are read-only. TikTok: backend `POST /live-qc/channels`. Shopee: service `POST /shopee/seller-account`, then backend `POST /live-qc/channels` with `{platform: "shopee", shopee_user_id, shopee_shop_id, username, name, brand_id}`. The cookie is never sent to the backend |
-| Live wall `/dashboard/live-qc/wall`                | grid of live streams played with `mpegts.js` (FLV), sound on one tile at a time                 | `GET /wall`; on a player error or a 15 s stall, `POST /wall/:key/refresh` with backoff                                        |
+| Live wall `/dashboard/live-qc/wall`                | grid of live streams played with `mpegts.js` (FLV), sound on one tile at a time; a badge on a tile from `cart_state` (and the pinned product name) | `GET /wall`; on a player error or a 15 s stall, `POST /wall/:key/refresh` with backoff                                        |
 | Settings `/dashboard/live-qc/settings`             | detector (mpv/ffmpeg), mpv window grid and position, live-only, preview                         | `GET /settings/layout`, `PUT /settings/layout`                                                                                |
 | Backend connection `/dashboard/live-qc/connection` | the backend session the admin pushed (masked email, role, counts, error), sync button | `GET /backend/status`, `POST /backend/sync`; `PUT` / `DELETE /backend/session` run from the admin's auth flow (Backend session) |
 
@@ -565,3 +597,4 @@ All pages sit under one parent nav item, "Monitor Livestream", and are open to a
 - v1 + monitor restart: the monitor selection survives a service restart (Monitor). Response shapes are unchanged.
 - v1 + monitor owns jobs: while the monitor runs, each pass stops every running job outside the selection, standalone ones included (a standalone start for a key outside the selection ends at the next pass). Response shapes are unchanged.
 - v1 + live-only wall: `GET /wall` lists only live channels; `GET /settings/layout` and the desktop mpv window are unchanged. Response shapes are unchanged.
+- v1 + live cart: `ShopRow` (so `ShopDetail`) gains `cart` (`Cart | null`, new schema `Cart`, new enum `CartState`: `ok`, `empty`, `missing_items`, `unknown`) and the tiles of `GET /wall` gain `cart_state` and `pinned_item_name` (both nullable). The service polls the backend's session cart for Shopee Open API channels while their job sees the live (every 90 s, empty only after 2 empty polls); `cart` is `null` for every other channel (Live cart). Until the polling lands every `cart`, `cart_state` and `pinned_item_name` is `null`. Regenerate the consumer types.
