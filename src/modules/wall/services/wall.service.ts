@@ -14,17 +14,16 @@ export class WallService {
     private readonly detection: DetectionService,
   ) {}
 
-  /** Reads only: the URL of a live tile is the one its job last resolved, never a new resolve. */
+  /** Reads only: lists live channels, each with the URL its job last resolved, never a new resolve. */
   async wall(): Promise<WallResponseDto> {
     const { settings, tiles } = await this.layoutService.snapshot();
     const { rows, columns, gap, aspect, live_only, detector } = settings;
     return {
       settings: { rows, columns, gap, aspect, live_only },
       detector,
-      tiles: tiles.map((tile) => ({
-        ...tile,
-        url: tile.live ? this.detection.streamUrl(tile.key) : null,
-      })),
+      tiles: tiles
+        .filter((tile) => tile.live)
+        .map((tile) => ({ ...tile, url: this.detection.streamUrl(tile.key) })),
     };
   }
 

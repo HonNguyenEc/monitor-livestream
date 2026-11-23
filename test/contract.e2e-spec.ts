@@ -481,12 +481,12 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
       expect(wall.tiles).toEqual([]);
     });
 
-    it('GET /wall tiles are the layout tiles plus a URL for live ones', async () => {
+    it('GET /wall tiles are the live layout tiles plus their URL', async () => {
       const layout = (await call('GET', '/settings/layout')).json();
       const wall = (await call('GET', '/wall')).json();
 
       expect(wall.tiles.map(({ url: _url, ...tile }: { url: string | null }) => tile)).toEqual(
-        layout.tiles,
+        layout.tiles.filter((tile: { live: boolean }) => tile.live),
       );
       expect(wall.detector).toMatch(/^(mpv|ffmpeg)$/);
       for (const tile of wall.tiles) {
@@ -496,7 +496,7 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
           live: expect.any(Boolean),
           visible: expect.any(Boolean),
         });
-        expect(tile.url === null).toBe(!tile.live);
+        expect(tile.live).toBe(true);
       }
     });
 

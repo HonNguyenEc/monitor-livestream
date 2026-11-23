@@ -54,7 +54,7 @@ describe('Monitor Livestream grid layout (e2e)', () => {
 
     expect(snapshot).toMatchObject({ screen: WORK_AREA, area: WORK_AREA, rows: 1, columns: 1 });
     expect(snapshot.tiles.map((tile: { visible: boolean }) => tile.visible)).toEqual([true, false]);
-    expect(wall.tiles.map((tile: { visible: boolean }) => tile.visible)).toEqual([true, false]);
+    expect(wall.tiles).toEqual([]);
   });
 
   it('sizes an auto grid in the saved window area', async () => {
