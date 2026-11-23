@@ -7,7 +7,7 @@ import { LiveKindVerdict } from '../../../common/live-kind/live-kind';
 import { Platform } from '../../../common/enums/platform.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { DomainException } from '../../../common/exceptions/domain.exception';
-import { BRAND_ID_FIELD, ShopField } from '../constants/shop-fields.constants';
+import { ShopField } from '../constants/shop-fields.constants';
 import { CreateShopDto } from '../dtos/create-shop.dto';
 import { ShopDetailDto } from '../dtos/shop-detail.dto';
 import { ShopListResponseDto } from '../dtos/shop-list-response.dto';
@@ -19,7 +19,7 @@ import { BackendSyncStore } from '../../backend';
 import { DetectionControl, DetectionStateStore } from '../../detection-state';
 import { ShopRepository } from '../repositories/shop.repository';
 import { backendDetailParts } from '../utils/backend-shops';
-import { allShops } from '../utils/channel';
+import { allShops, toChannel } from '../utils/channel';
 import { inputFromCreate, inputFromUpdate, withUnknownFields } from '../utils/shop-input';
 import { shopKey } from '../utils/shop-identity';
 import { toShopDetail, toShopRow } from '../utils/shop-view';
@@ -162,7 +162,7 @@ export class ShopsService {
 
   private liveKind(shop: StoredShop, title: string | null): LiveKindVerdict {
     const brandId =
-      shop.source === ShopSource.BACKEND ? String(shop.record[BRAND_ID_FIELD]) : undefined;
+      shop.source === ShopSource.BACKEND ? toChannel(shop).brandId : undefined;
     return this.backendStore.liveKind(brandId, title);
   }
 

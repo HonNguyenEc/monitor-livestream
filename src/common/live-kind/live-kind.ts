@@ -17,14 +17,17 @@ const NO_VERDICT: LiveKindVerdict = { kind: null, by: null };
 
 /** A platform title as the API shows it: one line, bounded; null when there is none. */
 export function liveTitle(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const title = value.normalize('NFC').replace(/\s+/g, ' ').trim();
+  const title = normalizeTitle(value);
   return title ? title.slice(0, LIVE_TITLE_MAX_CHARS) : null;
+}
+
+function normalizeTitle(value: unknown): string | null {
+  return typeof value === 'string' ? value.normalize('NFC').replace(/\s+/g, ' ').trim() : null;
 }
 
 /** The id of the AI title rule the title matches, or null. */
 export function classifyTitle(title: string): string | null {
-  const text = liveTitle(title);
+  const text = normalizeTitle(title);
   if (!text) return null;
   return LIVE_KIND_TITLE_RULES.find(({ pattern }) => pattern.test(text))?.id ?? null;
 }

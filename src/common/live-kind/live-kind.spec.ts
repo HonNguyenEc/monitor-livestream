@@ -23,6 +23,13 @@ describe('live kind title rules', () => {
     expect(classifyTitle('  AI   Livestream -  Lix ')).toBe('ai-livestream-prefix');
     expect(classifyTitle('')).toBeNull();
   });
+
+  it('classifies the full title, not its truncated form', () => {
+    const title = `${'x'.repeat(LIVE_TITLE_MAX_CHARS)} POSY LIVE_23.11_AI`;
+
+    expect(classifyTitle(title)).toBe('brand-live-date-ai');
+    expect(liveTitle(title)).toHaveLength(LIVE_TITLE_MAX_CHARS);
+  });
 });
 
 describe('liveKind', () => {

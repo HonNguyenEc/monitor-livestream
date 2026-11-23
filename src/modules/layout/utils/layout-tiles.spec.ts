@@ -5,6 +5,9 @@ import { Platform } from '../../../common/enums/platform.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { DetectionStateStore } from '../../detection-state';
 import { Channel } from '../../shops';
+import { BRAND_ID_FIELD } from '../../shops/constants/shop-fields.constants';
+import { StoredShop } from '../../shops/models/stored-shop.model';
+import { toChannel } from '../../shops/utils/channel';
 import { layoutTiles } from './layout-tiles';
 
 const channel = (key: string): Channel => ({
@@ -73,5 +76,23 @@ describe('layoutTiles', () => {
       ['Lix Livestream 23.11', 'ai', 'schedule'],
       ['Lix Livestream 23.11', 'human', 'title'],
     ]);
+  });
+
+  it('identifies a backend channel by the same brand id as its row', () => {
+    const shop: StoredShop = {
+      key: 'shopee_api_x',
+      platform: Platform.SHOPEE,
+      source: ShopSource.BACKEND,
+      record: { [BRAND_ID_FIELD]: 'on-air' },
+      index: -1,
+    };
+    job(shop.key, LiveStatus.LIVE);
+
+    expect(toChannel(shop).brandId).toBe('on-air');
+    expect(layoutTiles([toChannel(shop)], store, backend)[0]).toMatchObject({
+      live_kind: 'ai',
+      live_kind_by: 'schedule',
+    });
+    expect(toChannel({ ...shop, record: {} }).brandId).toBeUndefined();
   });
 });
