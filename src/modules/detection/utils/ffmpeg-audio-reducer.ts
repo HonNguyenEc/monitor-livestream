@@ -32,12 +32,10 @@ export function reduceFfmpegAudio(
   }
   const { reading } = grab;
   const belowSamples = isBelowSilent(reading.meanDb, thresholds) ? run.belowSamples + 1 : 0;
-  // The first quiet sample keeps what was shown, since a 3 s sample can fall in a pause.
-  const kept = run.state === null || run.state === AudioState.UNKNOWN ? AudioState.OK : run.state;
+  // A single quiet 3 s sample can fall in a pause, so it is ok, never silent.
   let state = AudioState.OK;
   if (isClipping(reading.peakDb, thresholds)) state = AudioState.CLIPPING;
   else if (belowSamples >= FFMPEG_SILENT_SAMPLES) state = AudioState.SILENT;
-  else if (belowSamples > 0) state = kept;
   return {
     run: { state, belowSamples },
     audio: audioOf(state, reading, nowMs),

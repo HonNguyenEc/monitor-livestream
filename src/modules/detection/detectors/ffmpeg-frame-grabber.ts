@@ -1,3 +1,5 @@
+import { stat } from 'node:fs/promises';
+
 import { Injectable, Logger } from '@nestjs/common';
 
 import { replaceFileWith } from '../../../common/fs/replace-file-with';
@@ -7,10 +9,14 @@ import { RunResult, runHidden } from '../../../common/process/hidden-process';
 import { PROCESS_SUCCESS_EXIT_CODE } from '../../../common/process/process.constants';
 import { safeError } from '../../../common/utils/safe-error';
 import { ToolLocator } from '../../processes';
-import { IMAGE_CHECK_MS } from '../constants/detection.constants';
 import type { AudioReading } from '../utils/audio-level';
-import { parseVolumedetect } from '../utils/volumedetect-parser';
-import { FFMPEG_LOG_CONTEXT, STDERR_LOG_CHARS, ffmpegFrameArgs } from './ffmpeg.constants';
+import { parseVolumedetect, withoutVolumedetect } from '../utils/volumedetect-parser';
+import {
+  FFMPEG_GRAB_TIMEOUT_MS,
+  FFMPEG_LOG_CONTEXT,
+  STDERR_LOG_CHARS,
+  ffmpegFrameArgs,
+} from './ffmpeg.constants';
 
 export enum GrabOutcome {
   FRAME = 'frame',
@@ -39,20 +45,33 @@ export class FfmpegFrameGrabber {
     const binary = await this.tools.find(ExternalTool.FFMPEG);
     if (!binary) return GrabOutcome.TOOL_MISSING;
     let broken = false;
+    let failedRun: RunResult | undefined;
     try {
       const made = await replaceFileWith(destination, async (temp) => {
         const run = await runHidden(binary, ffmpegFrameArgs(url, temp), {
-          timeoutMs: IMAGE_CHECK_MS,
+          timeoutMs: FFMPEG_GRAB_TIMEOUT_MS,
           signal,
         });
-        if (run.exitCode === PROCESS_SUCCESS_EXIT_CODE && !signal.aborted) {
+        if (signal.aborted) return false;
+        if (run.exitCode === PROCESS_SUCCESS_EXIT_CODE) {
           onAudio?.(parseVolumedetect(run.stderr));
+          return true;
         }
-        if (run.exitCode === PROCESS_SUCCESS_EXIT_CODE || signal.aborted) return !signal.aborted;
+        failedRun = run;
         broken = run.startError !== undefined;
-        this.logFailure(run, broken);
-        return false;
+        if (broken) return false;
+        // The frame may be written even when the audio part failed.
+        if (
+          !(await stat(temp).then(
+            ({ size }) => size > 0,
+            () => false,
+          ))
+        )
+          return false;
+        onAudio?.(null);
+        return true;
       });
+      if (failedRun && (broken || !made)) this.logFailure(failedRun, broken);
       if (broken) return GrabOutcome.TOOL_MISSING;
       return made ? GrabOutcome.FRAME : GrabOutcome.NO_FRAME;
     } catch (error) {
@@ -63,7 +82,7 @@ export class FfmpegFrameGrabber {
 
   /** A broken binary is a warning; a stream that ffmpeg could not read is routine, and its reason is only for the log. */
   private logFailure(run: RunResult, broken: boolean): void {
-    const text = `ffmpeg ${broken ? 'could not run' : 'got no frame'}: exit ${run.exitCode}, timed out ${run.timedOut}, ${safeError(run.stderr).slice(-STDERR_LOG_CHARS)}`;
+    const text = `ffmpeg ${broken ? 'could not run' : 'got no frame'}: exit ${run.exitCode}, timed out ${run.timedOut}, ${safeError(withoutVolumedetect(run.stderr)).slice(-STDERR_LOG_CHARS)}`;
     if (broken) this.logger.warn(text);
     else this.logger.log(text);
   }

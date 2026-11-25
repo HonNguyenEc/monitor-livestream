@@ -595,6 +595,26 @@ describe('MpvFrameDetector', () => {
       expect(await ended).toBe(DetectorEnd.STOPPED);
     });
 
+    it('keeps polling after an unexpected failure, logging it once', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      ipc.audioMetadata.mockResolvedValue(levels('-41.5', '-38.5'));
+      settings.get.mockResolvedValueOnce(THRESHOLDS).mockRejectedValueOnce(new Error('disk'));
+      const ended = run();
+
+      await tick(2_000);
+      await tick(2_000);
+      await tick(2_000);
+      settings.get.mockRejectedValue(new Error('disk'));
+      await tick(2_000);
+
+      expect(ipc.audioMetadata.mock.calls.length).toBeGreaterThanOrEqual(4);
+      expect(report.audio).toHaveBeenCalled();
+      expect(warn.mock.calls.filter(([m]) => String(m).includes('Audio level'))).toHaveLength(1);
+      warn.mockRestore();
+      controller.abort();
+      await ended;
+    });
+
     it('stops polling with the player and leaves no timer behind', async () => {
       ipc.audioMetadata.mockResolvedValue(levels('-41.5', '-38.5'));
       const ended = run();

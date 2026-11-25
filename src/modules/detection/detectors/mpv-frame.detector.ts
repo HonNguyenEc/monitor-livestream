@@ -127,6 +127,7 @@ export class MpvFrameDetector implements FrameDetector {
         ipc,
         run.report,
         AbortSignal.any([session.over, audioStop.signal]),
+        channel.key,
       );
       const end = await this.watch(run, session);
       this.explain(channel.key, end, child, session.lastError());
@@ -190,19 +191,27 @@ export class MpvFrameDetector implements FrameDetector {
     ipc: MpvIpcClient,
     report: DetectorReport,
     signal: AbortSignal,
+    channelKey: string,
   ): Promise<void> {
     let window = EMPTY_MPV_AUDIO;
+    let failureLogged = false;
     while (await abortableSleep(MPV_AUDIO_POLL_MS, signal)) {
-      const poll = await this.audioPoll(ipc, signal);
-      if (!poll || signal.aborted) continue;
-      const step = reduceMpvAudio(
-        window,
-        poll,
-        thresholdsOf(await this.settings.get()),
-        Date.now(),
-      );
-      window = step.window;
-      if (step.audio) report.audio(step.audio);
+      try {
+        const poll = await this.audioPoll(ipc, signal);
+        if (!poll || signal.aborted) continue;
+        const step = reduceMpvAudio(
+          window,
+          poll,
+          thresholdsOf(await this.settings.get()),
+          Date.now(),
+        );
+        window = step.window;
+        if (step.audio) report.audio(step.audio);
+      } catch (error) {
+        if (failureLogged) continue;
+        failureLogged = true;
+        this.logger.warn(`Audio level of ${channelKey} failed: ${safeErrorMessage(error)}`);
+      }
     }
   }
 

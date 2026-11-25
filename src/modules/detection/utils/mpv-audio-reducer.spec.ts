@@ -122,6 +122,9 @@ describe('pollOf', () => {
     expect(pollOf(null)).toEqual({ kind: 'unavailable' });
     expect(pollOf({})).toBeUndefined();
     expect(
+      pollOf({ 'lavfi.astats.Overall.RMS_level': ' ', 'lavfi.astats.Overall.Peak_level': '' }),
+    ).toBeUndefined();
+    expect(
       pollOf({ 'lavfi.astats.Overall.RMS_level': 'x', 'lavfi.astats.Overall.Peak_level': '-3' }),
     ).toBeUndefined();
   });

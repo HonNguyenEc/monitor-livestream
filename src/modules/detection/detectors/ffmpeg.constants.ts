@@ -1,10 +1,14 @@
 import { MS_PER_SECOND } from '../../../common/constants/time.constants';
+import { IMAGE_CHECK_MS } from '../constants/detection.constants';
 
 /** ffmpeg's -rw_timeout is in microseconds. */
 const RW_TIMEOUT_US = 10 * MS_PER_SECOND * MS_PER_SECOND;
 
 /** Length of the sound window of one grab. */
 const AUDIO_SAMPLE_SECONDS = 3;
+
+/** One grab may take the first-frame time plus its sound window. */
+export const FFMPEG_GRAB_TIMEOUT_MS = IMAGE_CHECK_MS + AUDIO_SAMPLE_SECONDS * MS_PER_SECOND;
 
 export const FFMPEG_LOG_CONTEXT = 'FfmpegFrameGrabber';
 
@@ -20,12 +24,12 @@ export const ffmpegFrameArgs = (url: string, output: string): string[] => [
   '-i',
   url,
   '-map',
-  '0:v',
+  '0:v:0',
   '-frames:v',
   '1',
   output,
   '-map',
-  '0:a?',
+  '0:a:0?',
   '-af',
   'volumedetect',
   '-t',

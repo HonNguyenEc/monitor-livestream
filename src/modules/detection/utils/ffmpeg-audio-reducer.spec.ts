@@ -44,9 +44,9 @@ describe('reduceFfmpegAudio', () => {
       [AudioState.OK, AudioState.CLIPPING],
     ],
     [
-      'a quiet sample after clipping keeps clipping until the second',
+      'the first quiet sample after clipping is ok, the second silent',
       [reading(-20, -0.4), QUIET, QUIET],
-      [AudioState.CLIPPING, AudioState.CLIPPING, AudioState.SILENT],
+      [AudioState.CLIPPING, AudioState.OK, AudioState.SILENT],
     ],
     [
       'no audio is unknown and a later sample recovers',

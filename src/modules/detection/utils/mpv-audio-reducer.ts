@@ -34,6 +34,7 @@ export interface MpvAudioStep {
 /** dBFS of an astats value: `-inf` is the floor; null when it is no level. */
 function parseAstatsDb(value: unknown): number | null {
   if (value === ASTATS_SILENCE) return AUDIO_FLOOR_DB;
+  if (typeof value === 'string' && value.trim() === '') return null;
   const db = typeof value === 'string' || typeof value === 'number' ? Number(value) : NaN;
   return Number.isFinite(db) ? Math.max(db, AUDIO_FLOOR_DB) : null;
 }
