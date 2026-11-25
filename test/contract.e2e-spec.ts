@@ -437,7 +437,7 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
       expect(response.rawPayload.subarray(0, 2).toString('hex')).toBe('ffd8');
     });
 
-    it('is a live tile on the layout and the wall, with no URL before its job resolved one', async () => {
+    it('is a live tile on the layout but not on the wall before its job resolved a stream URL', async () => {
       await startJob();
 
       const layout = (await call('GET', '/settings/layout')).json();
@@ -454,15 +454,7 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
           live_kind_by: null,
         },
       ]);
-      expect(wall.tiles).toEqual([
-        {
-          ...layout.tiles[0],
-          url: null,
-          cart_state: null,
-          pinned_item_name: null,
-          audio_state: null,
-        },
-      ]);
+      expect(wall.tiles).toEqual([]);
     });
 
     it('goes back to idle once it is stopped', async () => {

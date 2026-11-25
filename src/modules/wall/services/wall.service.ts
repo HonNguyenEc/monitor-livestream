@@ -26,7 +26,7 @@ export class WallService {
       settings: { rows, columns, gap, aspect, live_only },
       detector,
       tiles: tiles
-        .filter((tile) => tile.live)
+        .filter((tile) => tile.live && this.detection.streamUrl(tile.key) !== null)
         .map((tile) => {
           const cart = this.cart.get(tile.key);
           return {

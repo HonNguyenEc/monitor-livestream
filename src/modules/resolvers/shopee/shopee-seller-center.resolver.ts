@@ -13,6 +13,7 @@ import { ResolveRequest } from '../models/resolve-request.model';
 import {
   cancelled,
   failed,
+  liveWithoutStream,
   resolved,
   ResolveFailure,
   ResolveResult,
@@ -27,6 +28,7 @@ import {
   msgSessionInfoUnavailable,
   msgNoAccess,
   msgNoPlayUrl,
+  msgLiveWithoutStream,
   msgNotLive,
   msgOngoingLookupFailed,
   msgResolved,
@@ -35,6 +37,7 @@ import {
   SESSION_STATUS_LIVE,
   SHOPEE_REQUEST_FAILED_EVENT,
 } from './seller-center.constants';
+import { liveTitle } from '../../../common/live-kind/live-kind';
 import { toSafeId } from '../../../common/utils/to-safe-id';
 import { MSG_INVALID_JSON_BODY } from '../../../common/constants/http.constants';
 import { isHttpUrl } from '../../../common/utils/is-http-url';
@@ -62,7 +65,20 @@ function loginFailure(login: LoginLookup): ResolveFailure {
   );
 }
 
-type SessionLookup = { sessionId: number } | { failure: ResolveFailure };
+type SessionLookup = { sessionId: number; title?: unknown } | { failure: ResolveFailure };
+
+function streamless(
+  { sessionId, title }: { sessionId: number; title?: unknown },
+  noStream: ResolveFailure,
+): ResolveResult {
+  const text = safeError(liveTitle(title) ?? '');
+  return liveWithoutStream(
+    msgLiveWithoutStream(sessionId, text),
+    title,
+    String(sessionId),
+    noStream,
+  );
+}
 
 @Injectable()
 export class ShopeeSellerCenterResolver implements PlatformResolver {
@@ -76,12 +92,13 @@ export class ShopeeSellerCenterResolver implements PlatformResolver {
 
   async resolve(request: ResolveRequest): Promise<ResolveResult> {
     const cookie = request.cookie?.trim();
-    if (!cookie) return failed(ResolveFailureCode.MISSING_COOKIE, MSG_MISSING_COOKIE);
-    if (INVALID_COOKIE_CHARS.test(cookie)) {
-      return failed(ResolveFailureCode.INVALID_COOKIE, MSG_INVALID_COOKIE);
-    }
+    const noCookie = failed(ResolveFailureCode.MISSING_COOKIE, MSG_MISSING_COOKIE);
+    const badCookie = failed(ResolveFailureCode.INVALID_COOKIE, MSG_INVALID_COOKIE);
     const deadline = ResolveDeadline.of(request);
     try {
+      if (!cookie) return await this.statusOnly(request, deadline, noCookie);
+      if (INVALID_COOKIE_CHARS.test(cookie))
+        return await this.statusOnly(request, deadline, badCookie);
       const lookup = await this.findSession(request, cookie, deadline);
       if ('failure' in lookup) return lookup.failure;
       const info = await this.client.sessionInfo(
@@ -90,7 +107,9 @@ export class ShopeeSellerCenterResolver implements PlatformResolver {
         deadline.remainingMs(),
         deadline.signal,
       );
-      return this.fromSessionInfo(lookup.sessionId, info);
+      const result = this.fromSessionInfo(lookup.sessionId, info);
+      if (result.ok || result.code !== ResolveFailureCode.SELLER_CENTER_AUTH_FAILED) return result;
+      return streamless(lookup, result);
     } catch (error) {
       if (deadline.signal?.aborted) return cancelled();
       if (!isNetworkError(error)) throw error;
@@ -98,6 +117,18 @@ export class ShopeeSellerCenterResolver implements PlatformResolver {
       this.logger.warn(`${SHOPEE_REQUEST_FAILED_EVENT}: ${reason}`);
       return failed(ResolveFailureCode.SHOPEE_REQUEST_FAILED, reason);
     }
+  }
+
+  /** The public lookup needs no cookie: it tells live or not, and the title and session id of a live, but gives no stream. */
+  private async statusOnly(
+    request: ResolveRequest,
+    deadline: ResolveDeadline,
+    noStream: ResolveFailure,
+  ): Promise<ResolveResult> {
+    if (!request.userId) return noStream;
+    const lookup = await this.ongoingSession(request.userId, deadline);
+    if ('failure' in lookup) return lookup.failure;
+    return streamless(lookup, noStream);
   }
 
   private async findSession(
@@ -111,6 +142,10 @@ export class ShopeeSellerCenterResolver implements PlatformResolver {
       if (!login.userId) return { failure: loginFailure(login) };
       userId = login.userId;
     }
+    return this.ongoingSession(userId, deadline);
+  }
+
+  private async ongoingSession(userId: number, deadline: ResolveDeadline): Promise<SessionLookup> {
     const { status, data, invalidBody } = await this.client.ongoingLive(
       userId,
       deadline.remainingMs(),
@@ -118,7 +153,7 @@ export class ShopeeSellerCenterResolver implements PlatformResolver {
     );
     const ongoing = isPlainObject(data.data) ? data.data.ongoing_live : undefined;
     const sessionId = toSafeId(isPlainObject(ongoing) ? ongoing.session_id : undefined);
-    if (sessionId) return { sessionId };
+    if (sessionId) return { sessionId, title: isPlainObject(ongoing) ? ongoing.title : undefined };
     if (status === HttpStatus.OK && data.err_code === ONGOING_OK_ERR_CODE) {
       return { failure: failed(ResolveFailureCode.NOT_LIVE, MSG_NO_ONGOING) };
     }

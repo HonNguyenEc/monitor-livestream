@@ -20,7 +20,7 @@ const tile = (key: string, live: boolean, visible = true): Record<string, unknow
 });
 
 describe('WallService.wall', () => {
-  it('lists live tiles only, in the layout order, with the resolved URL', async () => {
+  it('lists live tiles that have a stream only, in the layout order, with the resolved URL', async () => {
     const layout = {
       snapshot: () =>
         Promise.resolve({
@@ -32,10 +32,18 @@ describe('WallService.wall', () => {
             live_only: false,
             detector: 'mpv',
           },
-          tiles: [tile('a', true), tile('b', false), tile('c', true, false), tile('d', false)],
+          tiles: [
+            tile('a', true),
+            tile('b', false),
+            tile('c', true, false),
+            tile('d', false),
+            tile('e', true),
+          ],
         }),
     } as unknown as LayoutService;
-    const detection = { streamUrl: (key: string) => `url-${key}` } as unknown as DetectionService;
+    const detection = {
+      streamUrl: (key: string) => (key === 'e' ? null : `url-${key}`),
+    } as unknown as DetectionService;
     const cart = {
       get: (key: string) =>
         key === 'a' ? { state: CartState.MISSING_ITEMS, pinned_item_name: 'Serum' } : null,

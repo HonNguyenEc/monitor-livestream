@@ -17,6 +17,7 @@ import {
   INTERNAL_ERROR_BACKOFF_MS,
   LOST_FRAMES_DELAY_MS,
   NO_SIGNAL_DELAY_MS,
+  STREAMLESS_RECHECK_MS,
 } from '../constants/detection.constants';
 import { DetectorEnd, DetectorReport, FrameDetector } from '../detectors/frame-detector.interface';
 import { pickDetector } from '../detectors/pick-detector';
@@ -39,6 +40,7 @@ type Delay = number | typeof ENDED;
 
 type ResolveStep =
   | { kind: 'url'; url: string; title: string | null; sessionId?: string }
+  | { kind: 'streamless'; title: string | null; sessionId: string; reasonCode: ReasonCode | null }
   | { kind: 'miss'; observation: Observation; cookie?: string }
   | { kind: 'cancelled' };
 
@@ -173,6 +175,7 @@ export class DetectionJob {
     if (this.signal.aborted) return ENDED;
     if (step.kind === 'cancelled') return FAILED_RESOLVE_DELAY_MS[channel.platform];
     if (step.kind === 'miss') return this.afterMiss(channel, step.observation, step.cookie);
+    if (step.kind === 'streamless') return this.afterStreamless(step);
     this.cookieMisses = 0;
     this.streamUrl = step.url;
     this.sessionId = step.sessionId ?? null;
@@ -202,6 +205,11 @@ export class DetectionJob {
       return miss(LiveStatus.UNKNOWN, ReasonCode.COOKIE_STORE_UNREADABLE);
     }
     const result = await this.ctx.resolver.resolve({ ...request, signal: this.signal });
+    if (result.ok && result.noStream && result.sessionId) {
+      const { title, sessionId } = result;
+      const reasonCode = failureVerdict(result.noStream)?.reasonCode ?? null;
+      return { kind: 'streamless', title, sessionId, reasonCode };
+    }
     if (result.ok) {
       const [url] = result.urls;
       return url
@@ -234,6 +242,21 @@ export class DetectionJob {
     if (!(await this.waitForCookie(channel, observation.reasonCode, cookie))) return ENDED;
     this.cookieMisses = 0;
     return 0;
+  }
+
+  /** Live is known from the lookup but no stream is available: no detector runs, the lookup repeats at a constant cadence. */
+  private afterStreamless(step: Extract<ResolveStep, { kind: 'streamless' }>): Delay {
+    this.cookieMisses = 0;
+    this.offlineMisses = 0;
+    this.streamUrl = null;
+    this.sessionId = step.sessionId;
+    this.record({ status: LiveStatus.LIVE, reasonCode: step.reasonCode });
+    this.setState(JobState.WAITING, {
+      title: step.title,
+      audio: null,
+      nextCheckAt: new Date(Date.now() + STREAMLESS_RECHECK_MS).toISOString(),
+    });
+    return STREAMLESS_RECHECK_MS;
   }
 
   /** Inside an on-air window the wait stays at the base delay and the count restarts. */

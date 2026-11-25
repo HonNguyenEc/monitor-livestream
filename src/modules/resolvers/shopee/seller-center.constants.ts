@@ -25,5 +25,7 @@ export const msgNotLive = (sessionId: number, sessionStatus: string): string =>
   `session ${sessionId} sessionStatus=${sessionStatus}`;
 export const msgNoPlayUrl = (sessionId: number): string =>
   `Seller Center returned no sessionStreamingUrl for session ${sessionId}`;
+export const msgLiveWithoutStream = (sessionId: number, title: string): string =>
+  `session ${sessionId} live, no stream without a Seller Center cookie (${title})`;
 export const msgResolved = (sessionId: number, title: string): string =>
   `session ${sessionId} via Seller Center (${title})`;

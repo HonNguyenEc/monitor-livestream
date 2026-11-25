@@ -24,6 +24,9 @@ export const NO_SIGNAL_DELAY_MS = 3 * MS_PER_SECOND;
 /** Misses in a row before a channel that was live stops reporting live. */
 export const LIVE_GRACE_MISSES = 2;
 
+/** Wait between two lookups of a live whose stream needs a cookie it does not have. */
+export const STREAMLESS_RECHECK_MS = 60 * MS_PER_SECOND;
+
 /** Wait after a failed resolve; Shopee is slower so its anti-bot gate is not hammered. */
 export const FAILED_RESOLVE_DELAY_MS: Record<Platform, number> = {
   [Platform.TIKTOK]: 5 * MS_PER_SECOND,
