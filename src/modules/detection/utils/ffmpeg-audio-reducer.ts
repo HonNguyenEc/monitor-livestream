@@ -19,10 +19,6 @@ export interface FfmpegAudioStep {
   audio: AudioDto;
 }
 
-/** The state a first loud sample leaves unchanged; unknown has no values to show, so it reads ok. */
-const keptState = (state: AudioState | null): AudioState =>
-  state === null || state === AudioState.UNKNOWN ? AudioState.OK : state;
-
 export function reduceFfmpegAudio(
   run: FfmpegAudioRun,
   grab: FfmpegGrab,
@@ -41,8 +37,7 @@ export function reduceFfmpegAudio(
   // A single quiet 3 s sample can fall in a pause, so it is ok, never silent.
   let state = AudioState.OK;
   if (loudSamples >= CLIPPING_SAMPLES) state = AudioState.CLIPPING;
-  else if (loudSamples > 0) state = keptState(run.state);
-  else if (belowSamples >= FFMPEG_SILENT_SAMPLES) state = AudioState.SILENT;
+  else if (loudSamples === 0 && belowSamples >= FFMPEG_SILENT_SAMPLES) state = AudioState.SILENT;
   return {
     run: { state, belowSamples, loudSamples },
     audio: audioOf(state, reading, nowMs),

@@ -37,7 +37,7 @@ describe('reduceFfmpegAudio', () => {
       [QUIET, QUIET, QUIET],
       [AudioState.OK, AudioState.SILENT, AudioState.SILENT],
     ],
-    ['a single loud sample keeps ok when there was no state', [reading(-20, -0.4)], [AudioState.OK]],
+    ['a single loud sample is ok', [reading(-20, -0.4)], [AudioState.OK]],
     [
       'two loud samples in a row are clipping',
       [reading(-20, -0.4), reading(-20, -0.4)],
@@ -49,9 +49,9 @@ describe('reduceFfmpegAudio', () => {
       [AudioState.OK, AudioState.OK, AudioState.OK],
     ],
     [
-      'a first loud sample keeps silent',
+      'a first loud sample after silent is ok',
       [QUIET, QUIET, reading(-20, -0.4)],
-      [AudioState.OK, AudioState.SILENT, AudioState.SILENT],
+      [AudioState.OK, AudioState.SILENT, AudioState.OK],
     ],
     [
       'a first loud sample after unknown is ok',
