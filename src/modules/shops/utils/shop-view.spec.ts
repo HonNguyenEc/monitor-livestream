@@ -35,6 +35,7 @@ describe('toShopRow', () => {
       live_kind: null,
       live_kind_by: null,
       cart: null,
+      audio: null,
     });
   });
 
@@ -84,6 +85,7 @@ describe('toShopRow', () => {
       live_kind: 'ai',
       live_kind_by: 'brand-live-date-ai',
       cart: null,
+      audio: null,
     });
   });
 

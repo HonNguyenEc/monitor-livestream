@@ -23,6 +23,8 @@ describe('cleanLayoutSettings', () => {
       'ontop',
       'detector',
       'show_mpv',
+      'audio_silent_mean_db',
+      'audio_clipping_peak_db',
     ]);
   });
 
@@ -46,6 +48,15 @@ describe('cleanLayoutSettings', () => {
       columns: 0,
       gap: 100,
     });
+  });
+
+  it('clamps the audio thresholds to their range', () => {
+    expect(
+      cleanLayoutSettings({ audio_silent_mean_db: -500, audio_clipping_peak_db: 5 }),
+    ).toMatchObject({ audio_silent_mean_db: -120, audio_clipping_peak_db: 0 });
+    expect(
+      cleanLayoutSettings({ audio_silent_mean_db: -10, audio_clipping_peak_db: -50 }),
+    ).toMatchObject({ audio_silent_mean_db: -30, audio_clipping_peak_db: -20 });
   });
 
   it('truncates like int(float(value)) and reads numeric strings and booleans', () => {

@@ -22,12 +22,18 @@ export const DEFAULT_LAYOUT_SETTINGS: Readonly<LayoutSettings> = Object.freeze({
   detector: Detector.MPV,
   // Python defaults to true; operators watch on the browser wall, and a hidden player costs no window.
   show_mpv: false,
+  audio_silent_mean_db: -60,
+  audio_clipping_peak_db: -1,
 });
 
 export const COORDINATE_RANGE = { min: -20000, max: 20000 };
 export const SIZE_RANGE = { min: 0, max: 20000 };
 export const GRID_RANGE = { min: 0, max: 12 };
 export const GAP_RANGE = { min: 0, max: 100 };
+/** dBFS: -120 is the floor of the reported scale; above -30 quiet speech would count as silent. */
+export const AUDIO_SILENT_MEAN_RANGE = { min: -120, max: -30 };
+/** dBFS: 0 is full scale; below -20 ordinary levels would count as clipping. */
+export const AUDIO_CLIPPING_PEAK_RANGE = { min: -20, max: 0 };
 /** A width under the first or a height under the second is unusable; both sizes then reset to 0 (the full work area). */
 export const MIN_WINDOW_WIDTH = 200;
 export const MIN_WINDOW_HEIGHT = 150;

@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 
+import { AudioState } from '../../../common/enums/audio-state.enum';
 import { CartState } from '../../../common/enums/cart-state.enum';
 import { LayoutTileDto } from '../../layout';
 
@@ -11,4 +12,7 @@ export class WallTileDto extends LayoutTileDto {
   cart_state: CartState | null;
   /** `cart.pinned_item_name` of the channel's row. */
   pinned_item_name: string | null;
+  /** `audio.state` of the channel's row; null when it is not measured. */
+  @ApiProperty({ enum: AudioState, enumName: 'AudioState', nullable: true })
+  audio_state: AudioState | null;
 }

@@ -32,6 +32,7 @@ export class WallService {
             url: this.detection.streamUrl(tile.key),
             cart_state: cart?.state ?? null,
             pinned_item_name: cart?.pinned_item_name ?? null,
+            audio_state: null,
           };
         }),
     };

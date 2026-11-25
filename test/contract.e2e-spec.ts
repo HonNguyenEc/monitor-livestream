@@ -44,6 +44,7 @@ const SHOP_ROW_SHAPE = {
   live_kind: null,
   live_kind_by: null,
   cart: null,
+  audio: null,
 };
 
 const BACKEND_STATUS_SHAPE = {
@@ -454,7 +455,13 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
         },
       ]);
       expect(wall.tiles).toEqual([
-        { ...layout.tiles[0], url: null, cart_state: null, pinned_item_name: null },
+        {
+          ...layout.tiles[0],
+          url: null,
+          cart_state: null,
+          pinned_item_name: null,
+          audio_state: null,
+        },
       ]);
     });
 
@@ -494,11 +501,13 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
             url: _url,
             cart_state: _cart,
             pinned_item_name: _pin,
+            audio_state: _audio,
             ...tile
           }: {
             url: string | null;
             cart_state: string | null;
             pinned_item_name: string | null;
+            audio_state: string | null;
           }) => tile,
         ),
       ).toEqual(layout.tiles.filter((tile: { live: boolean }) => tile.live));

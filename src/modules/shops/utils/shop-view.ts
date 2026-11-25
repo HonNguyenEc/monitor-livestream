@@ -41,6 +41,7 @@ export function toShopRow(
     live_kind: kind.kind,
     live_kind_by: kind.by,
     cart,
+    audio: null,
   };
 }
 

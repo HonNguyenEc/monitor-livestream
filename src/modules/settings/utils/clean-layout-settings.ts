@@ -2,6 +2,8 @@ import { AspectRatio } from '../../../common/enums/aspect-ratio.enum';
 import { Detector } from '../../../common/enums/detector.enum';
 import { isPythonTruthy } from '../../../common/utils/python-values';
 import {
+  AUDIO_CLIPPING_PEAK_RANGE,
+  AUDIO_SILENT_MEAN_RANGE,
   COORDINATE_RANGE,
   DEFAULT_LAYOUT_SETTINGS,
   GAP_RANGE,
@@ -13,7 +15,16 @@ import {
 } from '../constants/layout-settings.constants';
 import { LayoutSettings } from '../models/layout-settings.model';
 
-type NumericField = 'x' | 'y' | 'width' | 'height' | 'rows' | 'columns' | 'gap';
+type NumericField =
+  | 'x'
+  | 'y'
+  | 'width'
+  | 'height'
+  | 'rows'
+  | 'columns'
+  | 'gap'
+  | 'audio_silent_mean_db'
+  | 'audio_clipping_peak_db';
 type Range = { min: number; max: number };
 
 const ASPECTS: readonly unknown[] = Object.values(AspectRatio);
@@ -68,5 +79,7 @@ export function cleanLayoutSettings(data: Record<string, unknown>): LayoutSettin
       ? (data.detector as Detector)
       : DEFAULT_LAYOUT_SETTINGS.detector,
     show_mpv: flag(data.show_mpv, DEFAULT_LAYOUT_SETTINGS.show_mpv),
+    audio_silent_mean_db: clamp(data, 'audio_silent_mean_db', AUDIO_SILENT_MEAN_RANGE),
+    audio_clipping_peak_db: clamp(data, 'audio_clipping_peak_db', AUDIO_CLIPPING_PEAK_RANGE),
   };
 }

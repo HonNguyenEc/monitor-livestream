@@ -6,6 +6,7 @@ import { LiveStatus } from '../../../common/enums/live-status.enum';
 import { Platform } from '../../../common/enums/platform.enum';
 import { ReasonCode } from '../../../common/enums/reason-code.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
+import { AudioDto } from './audio.dto';
 import { CartDto } from './cart.dto';
 
 export class ShopRowDto {
@@ -39,4 +40,7 @@ export class ShopRowDto {
   /** Cart and pinned product of the live; null when the channel is not checked (Live cart). */
   @ApiProperty({ type: CartDto, nullable: true })
   cart: CartDto | null;
+  /** Sound level of the live at the last check; null when not measured (Audio level). */
+  @ApiProperty({ type: AudioDto, nullable: true })
+  audio: AudioDto | null;
 }
