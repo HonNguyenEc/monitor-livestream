@@ -399,8 +399,10 @@ Wait before the next attempt, by platform (a backend channel counts as `shopee`)
 A manual Shopee row with a `shopee_user_id` gets its live status from the public ongoing-live lookup (the one the cookie flow already uses first), which needs no cookie. The stream URL needs the Seller Center session info, which does need one, so without a usable cookie the row shows the status but has no picture.
 
 - **Not live** (the lookup finds no ongoing live): the normal `offline` / `not_live` verdict, `job_state: waiting` and the offline back-off of Detection timing.
-- **Live, and no cookie is stored**: `status: live`, `reason_code: cookie_missing`, `title` and `live_kind` from the lookup's title (the live kind rules apply as for any title), `job_state: waiting` with `next_check_at` 60 s ahead (the job checks the lookup again at that constant cadence; no detector, mpv or FFmpeg is started), `audio: null`, `frame_url` as the job last left it (no frame is taken), `message: null` as always. The admin writes the text from `reason_code`: a Seller Center cookie is needed to see the picture.
-- **Live, and Seller Center refuses the stored cookie** (or the stored cookie has characters a header cannot carry): the same row with `reason_code: cookie_invalid`.
+- **Live, and no cookie is stored**: `status: live`, `reason_code: cookie_missing`, `title` and `live_kind` from the lookup's title (the live kind rules apply as for any title), `job_state: waiting` with `next_check_at` 60 s ahead (the job checks the lookup again at that constant cadence; no detector, mpv or FFmpeg is started), `audio: null`, `frame_url: null` (the frame of an earlier run is forgotten and none is taken), `message: null` as always. The admin writes the text from `reason_code`: a Seller Center cookie is needed to see the picture.
+- **Live, and Seller Center refuses the stored cookie** (or the stored cookie has characters a header cannot carry): the same row with `reason_code: cookie_invalid`. The service remembers the cookie it saw refused (in memory) and does not send it again while the stored value is unchanged; a changed cookie is tried at once.
+- **Detector check.** The availability check of the selected detector runs before every attempt, status-only rows included, so with no mpv or FFmpeg installed a cookie-less live also ends in `job_state: error` / `tool_missing`.
+- **Mpv window.** A live row without a stream is not drawn as a live tile.
 - **Cart.** The session id of the lookup is the id the cart check needs, with the row's shop id, so a live row with a `shopee_shop_id` has its `cart` polled as for any live row (Live cart); the cookie is not needed.
 - **Wall.** The row is not a wall tile of `GET /wall`, which lists the live channels that have a stream to play; `GET /settings/layout` keeps listing it as a running job.
 - **Lookup failure** (network, bad body, a non-ok answer): `unknown` / `lookup_failed` or `platform_unreachable`, retried after 15 s, as today. A row without `shopee_user_id` and without a cookie stays `unknown` / `cookie_missing` and waits for a cookie.
@@ -437,8 +439,6 @@ Failed resolve (`ResolveFailureCode`) to `status` / `reason_code`:
 | `not_live`                                     | `offline` | `not_live`                |
 | `no_play_url`                                  | `unknown` | `no_stream_url`           |
 | `missing_cookie`                               | `unknown` | `cookie_missing`          |
-
-A manual Shopee row with a `shopee_user_id` never resolves to `missing_cookie` while the public lookup answers: see "Shopee live status without a stream".
 | `invalid_cookie`                               | `unknown` | `cookie_invalid`          |
 | `seller_center_auth_failed`                    | `unknown` | `cookie_invalid`          |
 | `seller_center_no_access`                      | `unknown` | `seller_center_no_access` |
@@ -453,6 +453,8 @@ A manual Shopee row with a `shopee_user_id` never resolves to `missing_cookie` w
 | `backend_error`                                | `unknown` | `backend_error`           |
 | `unsupported`                                  | `unknown` | `unsupported`             |
 | `cancelled`                                    | none      | none (the job was stopped; never shown) |
+
+A manual Shopee row with a `shopee_user_id` never resolves to `missing_cookie` while the public lookup answers: see "Shopee live status without a stream".
 
 Other outcomes: a `shopee_cookies.json` that cannot be read (`COOKIES_FILE_UNREADABLE` while the job builds its request) is `unknown` / `cookie_store_unreadable`, never `cookie_missing`; no frames in the 20 s check is `no_signal` / `no_frames`; a missing player or FFmpeg is `job_state: error` / `tool_missing`; a launch failure is `job_state: error` / `player_failed`; an unexpected exception is `unknown` / `internal_error` and the job keeps retrying after its normal delay.
 
