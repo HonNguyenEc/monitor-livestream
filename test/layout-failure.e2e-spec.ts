@@ -68,4 +68,27 @@ describe('Layout settings persistence (e2e)', () => {
 
     expect(settings).toMatchObject({ gap: 100, width: 0, height: 0 });
   });
+
+  it('clamps the audio thresholds instead of refusing them', async () => {
+    const app = await createTestApp({ dataDir });
+
+    const low = await callApi(app, 'PUT', '/settings/layout', {
+      audio_silent_mean_db: -500,
+      audio_clipping_peak_db: -500,
+    });
+    const high = await callApi(app, 'PUT', '/settings/layout', {
+      audio_silent_mean_db: 5,
+      audio_clipping_peak_db: 5,
+    });
+    await app.close();
+
+    expect(low.json().settings).toMatchObject({
+      audio_silent_mean_db: -120,
+      audio_clipping_peak_db: -20,
+    });
+    expect(high.json().settings).toMatchObject({
+      audio_silent_mean_db: -30,
+      audio_clipping_peak_db: 0,
+    });
+  });
 });

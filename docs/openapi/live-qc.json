@@ -2042,15 +2042,11 @@
           },
           "audio_silent_mean_db": {
             "type": "number",
-            "description": "Mean level below this, in dBFS, counts as silent.",
-            "minimum": -120,
-            "maximum": -30
+            "description": "Mean level below this, in dBFS, counts as silent."
           },
           "audio_clipping_peak_db": {
             "type": "number",
-            "description": "Peak level at or above this, in dBFS, counts as clipping.",
-            "minimum": -20,
-            "maximum": 0
+            "description": "Peak level at or above this, in dBFS, counts as clipping."
           }
         },
         "required": [
@@ -2272,15 +2268,11 @@
           },
           "audio_silent_mean_db": {
             "type": "number",
-            "description": "Mean level below this, in dBFS, counts as silent.",
-            "minimum": -120,
-            "maximum": -30
+            "description": "Mean level below this, in dBFS, counts as silent."
           },
           "audio_clipping_peak_db": {
             "type": "number",
-            "description": "Peak level at or above this, in dBFS, counts as clipping.",
-            "minimum": -20,
-            "maximum": 0
+            "description": "Peak level at or above this, in dBFS, counts as clipping."
           }
         }
       },
