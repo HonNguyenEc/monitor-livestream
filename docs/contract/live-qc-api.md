@@ -161,6 +161,7 @@ Every non-2xx response has the same envelope as livestream-backend, so `getDetai
 | `detector`  | `mpv`, `ffmpeg`                                                                                                                                                                     |
 | `live_kind` | `ai` (our AI avatar hosts the live), `human` |
 | `cart_state` | `ok`, `empty`, `missing_items`, `unknown` (see Live cart) |
+| `audio_state` | `silent`, `ok`, `clipping`, `unknown` (see Audio level) |
 | `aspect`    | `9:16`, `16:9`, `3:4`, `1:1`                                                                                                                                                        |
 
 ## Endpoints
@@ -207,6 +208,7 @@ ShopRow = {
   live_kind: LiveKind | null; // who hosts the live, see "Live kind"; null when nothing says
   live_kind_by: string | null; // what decided live_kind: `schedule`, the id of the AI title rule, or `title` when no rule matched
   cart: Cart | null;          // the live's cart and pinned product, see "Live cart"; null = not checked for this channel (Shopee Open API rows and manual Shopee rows with a shop id are checked)
+  audio: Audio | null;        // the live's sound level at the last check, see "Audio level"; null = not measured (no running job, or the channel is not live)
 }
 
 Cart = {
@@ -218,6 +220,13 @@ Cart = {
   extra_item_ids: string[];          // in the cart, not in the scheduled item set; meaningful only when `compared` is true, else []
   compared: boolean;                 // false when the backend had no complete item set to compare with
   checked_at: string;                // ISO time of the last good poll (the backend's `checked_at`)
+}
+
+Audio = {
+  state: AudioState;         // the verdict, see "Audio level"
+  mean_db: number | null;    // mean (RMS) level over the measurement window in dBFS, -120 at the lowest; null when state is `unknown`
+  peak_db: number | null;    // highest peak over the same window in dBFS (0 = full scale); null when state is `unknown`
+  checked_at: string;        // ISO time of the last measurement (of the last attempt while state is `unknown`)
 }
 // frame_url is non-null exactly when GET /shops/:key/frame returns an image; its `t` query changes with every new frame.
 // Load the image with GET /shops/:key/frame through the API client, so its base URL (and the dev proxy) applies.
@@ -273,11 +282,13 @@ BackendSession = { access_token: string; refresh_token: string; email?: string; 
 // Anything else is 400 BAD_REQUEST before the backend is called.
 
 LayoutSettings = { enabled; x; y; width; height /* either 0 = full work area */; rows; columns /* 0 = auto */;
-                   gap; aspect: Aspect; live_only; ontop; detector: Detector; show_mpv }
+                   gap; aspect: Aspect; live_only; ontop; detector: Detector; show_mpv;
+                   audio_silent_mean_db; audio_clipping_peak_db }
 // Settings live in mpv_layout.json in the data folder, with the keys and defaults of the Python tool (except `show_mpv`, which defaults to `false`), and are re-read on every call.
 // A saved value is clamped like the Python tool does: x, y -20000..20000; width, height 0..20000 (either under 200 x 150 resets both to 0);
 // rows, columns 0..12; gap 0..100. A missing file reads as the defaults; a file the service cannot read is never overwritten (LAYOUT_FILE_UNREADABLE).
 // A successful PUT restarts running detection jobs only when `detector` or `show_mpv` changed (as the Python tool does), so they pick up the new detector or window mode.
+// audio_silent_mean_db (integer dBFS, default -60, -120..-30) and audio_clipping_peak_db (integer dBFS, default -1, -20..0) are the thresholds of the audio level check (see "Audio level"). A missing key reads as its default and an out-of-range value is clamped, like the other numbers. Changing them restarts nothing: the next measurement uses the new values.
 // enabled, x, y, width, height and ontop drive the mpv window (see "mpv window" below); a move or resize of that window by the operator is saved here.
 LayoutSnapshot = { settings: LayoutSettings; screen: Area; area: Area; aspects: Aspect[];
                    detectors: Detector[]; rows; columns; tiles: { key; label; live; visible; title; live_kind; live_kind_by }[] }  // the last three as on ShopRow
@@ -291,8 +302,10 @@ LayoutSnapshot = { settings: LayoutSettings; screen: Area; area: Area; aspects: 
 
 Wall = { settings: { rows; columns; gap; aspect; live_only }; detector: Detector;
          tiles: { key; label; live; visible; title; live_kind; live_kind_by; url: string | null;
-                  cart_state: CartState | null; pinned_item_name: string | null }[] }  // url: signed HTTP-FLV, expires
+                  cart_state: CartState | null; pinned_item_name: string | null;
+                  audio_state: AudioState | null }[] }  // url: signed HTTP-FLV, expires
 // cart_state and pinned_item_name are `cart.state` and `cart.pinned_item_name` of the same channel's ShopRow (null when `cart` is null), for the tile badge. The tiles of `GET /settings/layout` do not carry them.
+// audio_state is `audio.state` of the same channel's ShopRow (null when `audio` is null), for the tile warning badge; the detail values stay on the row. The tiles of `GET /settings/layout` do not carry it.
 ```
 
 ## Detection behaviour
@@ -442,6 +455,7 @@ The `detector` setting picks how a job tells that a stream shows real frames; a 
 
 - **mpv**: keeps a player on the stream and asks it over its IPC pipe how many video frames it has shown (`estimated-frame-number`). The first frame must come within 20 s (asked once a second; a slow pipe answer does not stretch the window); then every 30 s the count must have grown, or it is a stall. A stall, or a player that exited, records no verdict and the job resolves again. A frame picture is saved with `screenshot-to-file` at the first frame and every 30 s, to a temp file and then renamed. In the first-frame window an IPC error or timeout counts as 0 frames; while playing an IPC error or timeout is unknown, not a stall (an mpv error reply to the count counts as a definite 0 and is not retried): the check is asked again up to 2 more times, 5 s apart, and only three unanswered requests in a row end the run as lost frames (a count that did not grow, or a player that exited, ends it at once; a stop always does). The first retry that saves a run is logged, once per run. A player that exits is noticed at once (Python: at the next 30 s check): before its first frame that is `no_signal` without waiting out the 20 s, later it is lost frames. While it plays, every 30 s check that finds growth reports live again, which moves `checked_at` and `frame_url` (Python reports live once, at the first frame, and only refreshes the picture after). The service logs why a player ended without a frame (its exit code or the IPC failure).
 - mpv command line: `--config-dir` (a folder per channel under `runtime`), `--no-terminal`, `--input-ipc-server` (a new pipe name per launch), `--keep-open=no`, `--title`, then the URL. With `show_mpv` off the player has no window: `--vo=null --ao=null`, plus `--media-controls=no` when it is the bundled mpv or reports version 0.42 or later (older builds refuse the option). With `show_mpv` on and `enabled` on, mpv.exe draws into its tile of the mpv window (`--wid`); otherwise, or when that window cannot start, it opens its own window with `--force-window=yes`. mpv.net is launched with `--process-instance=multi`; it ignores `--vo=null`, so hidden it is muted and still opens its window (as in Python).
+- mpv audio filter: every launch adds `--af=@lvl:lavfi=[astats=metadata=1:reset=100]` (hidden and shown alike) so the level can be read (Audio level).
 
 ### mpv window
 
@@ -455,7 +469,7 @@ As `MpvLayout` and `ContainerWindow` of the Python tool: one desktop window, "Mo
 - A setting change other than `detector` or `show_mpv` does not restart players: a player started before `enabled` changed keeps its window mode until it restarts (as in Python).
 - The window is a hidden Windows PowerShell process hosting WinForms, tracked with the players and stopped with the service.
 - The player is looked up once and remembered (a missing one is looked for again after 30 s, and after a failed launch). No mpv is `job_state: error` / `tool_missing`; a launch that fails is `error` / `player_failed`. Stopping a job closes its IPC and kills the player with its process tree before the stop answers.
-- **ffmpeg**: grabs a frame every 30 s, no player stays connected.
+- **ffmpeg**: grabs a frame every 30 s, no player stays connected. The same invocation also measures the sound (Audio level).
 
 ### Monitor
 
@@ -511,6 +525,22 @@ For a live, the service tells the operator what is in the cart, which product is
 - **Pin.** `pinned_item_id` and `pinned_item_name` are `null` when nothing is pinned or when the backend could not read the pin; the admin cannot tell the two apart.
 - **Ids** are strings, in the backend's order, without duplicates.
 
+### Audio level
+
+For a live, the service tells the operator whether its sound is silent or clipping. It measures with the process the detector already runs (no extra connection to the platform) and shows a warning only; there is no live level bar. The key names and value formats below were checked on the bundled mpv 0.42 and FFmpeg 7.1 with local test files.
+
+- **Scope.** Every channel with a running job whose `status` is `live`, under either detector. `audio` is `null` for a channel with no running job or that is not live (cleared when the job ends or leaves `live`; kept while it only waits out a retry inside the live grace), and on every service restart. It is memory only, never written to a file.
+- **Units.** `mean_db` and `peak_db` are dBFS (0 = digital full scale, lower is quieter). The measurement says -inf for digital silence; the API reports -120 instead (JSON has no infinity), which is also the lowest value any measurement reports.
+- **State.** `audio.state` is decided by the thresholds of `PUT /settings/layout` (`audio_silent_mean_db`, default -60; `audio_clipping_peak_db`, default -1):
+  - `clipping`: `peak_db` is at or above `audio_clipping_peak_db`. It wins over `silent` if both hold (a loud spike inside an otherwise silent window is the more urgent warning);
+  - `silent`: `mean_db` is below `audio_silent_mean_db`, once the sustained rule of the detector is met (below);
+  - `ok`: a usable measurement that is neither;
+  - `unknown`: the live has no usable measurement: no audio track, the measurement failed or timed out, or the sustained window is not yet filled with samples. Then `mean_db` and `peak_db` are `null` and no warning is raised on a guess. An audio-less stream is `unknown`, never `silent`.
+- **mpv detector.** The player carries the filter `@lvl:lavfi=[astats=metadata=1:reset=100]`; astats restarts its statistics every 100 audio frames (about 2.5 s), so a poll sees a short rolling accumulation instead of a single 25 ms frame (which reads -inf in every pause of speech). The job reads `af-metadata/lvl` through the existing IPC client every 2 s (`lavfi.astats.Overall.RMS_level` and `lavfi.astats.Overall.Peak_level`, strings in dBFS or `-inf`) while the player plays. The window is the last 10 s (5 polls): `mean_db` is the power mean of the polled RMS levels, `peak_db` the highest polled peak. A property error `property unavailable` means no audio track (mpv has built no audio chain); it is `unknown` once it has lasted 10 s. Sustained rule: `silent` needs the full 10 s window below the threshold; `clipping` needs one poll in the window at or above the peak threshold. An IPC error or timeout of an audio poll is skipped without touching the frame-count check (it never counts as lost frames).
+- **ffmpeg detector.** The 30 s grab cycle adds the sound to its frame grab: one invocation, `-map 0:v -frames:v 1 <frame> -map 0:a? -af volumedetect -t 3 -f null -`, so the audio window is the first 3 s of the same input (the grab's timeout still bounds it). `mean_db` and `peak_db` are `mean_volume` and `max_volume` of its stderr (rounded to 0.1 dB by FFmpeg). A stream without audio prints no `mean_volume` line and is `unknown`; a grab that fails for any reason leaves the previous `audio` untouched. Sustained rule: `clipping` is immediate; `silent` needs two consecutive samples below the threshold (60 s), and the first one keeps the previous state (`ok` when there was none), because a 3 s sample can fall in a pause.
+- **Window mode.** `show_mpv` changes nothing: the filter works with a shown mpv.exe and a hidden one. mpv.net was not checked; if it exposes no `af-metadata`, its channels stay `unknown`.
+- **Settings.** The thresholds are read at every evaluation, so a change applies to the next poll or grab; no job restarts. Bounds: `audio_silent_mean_db` -120..-30 (-120 is the floor of the scale, and above -30 normal quiet speech would raise warnings); `audio_clipping_peak_db` -20..0 (0 is full scale, and below -20 ordinary levels would warn). Both are integers.
+
 ### Wall tile rule
 
 As in the Python tool, a channel has a wall tile only while its job runs (`retrying`, `waiting`, `checking_image` or `playing`). A channel without a running job is not in `tiles` of `GET /settings/layout` or `GET /wall`. Live channels come first, then the others in the order their jobs started; with `live_only`, only live ones are listed. A tile of a channel that no longer exists is not listed. `GET /wall` narrows this list further to live channels (see Wall); `GET /settings/layout` keeps the full list, as it previews the desktop mpv window.
@@ -530,11 +560,11 @@ All pages sit in a `live-qc` nav group, each on its own route. Each page polls o
 
 | Page (route)                                       | Shows                                                                                           | APIs                                                                                                                          |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Channels `/dashboard/live-qc/channels`             | channel list from the backend (`GET /live-qc/channels`: platform, name, brand, source, active switch), merged with the live state of the service by `channel_id` (Admin join); filters, start/stop monitoring for all or ticked channels | backend `GET /live-qc/channels`; service `GET /shops`, `GET /monitor`, `POST /monitor/start`, `POST /monitor/stop`; admin edit/delete: backend `PATCH` / `DELETE /live-qc/channels/{id}` |
-| Channel detail `/dashboard/live-qc/channels/:key`  | tabs: overview (status, frame, cart and pinned product from `cart`, start/stop detection), session & schedules, config (edit name/brand/active and delete for manual rows, admin only; refresh cookie for a Shopee manual row) | `GET /shops/:key`, `GET /shops/:key/frame`, `POST /shops/:key/detection/start\|stop`; backend `PATCH` / `DELETE /live-qc/channels/{id}` (`channel_id` of the row); `POST /shopee/seller-account` to refresh an expired cookie |
+| Channels `/dashboard/live-qc/channels`             | channel list from the backend (`GET /live-qc/channels`: platform, name, brand, source, active switch), merged with the live state of the service by `channel_id` (Admin join), with a warning icon when `audio.state` is `silent` or `clipping`; filters, start/stop monitoring for all or ticked channels | backend `GET /live-qc/channels`; service `GET /shops`, `GET /monitor`, `POST /monitor/start`, `POST /monitor/stop`; admin edit/delete: backend `PATCH` / `DELETE /live-qc/channels/{id}` |
+| Channel detail `/dashboard/live-qc/channels/:key`  | tabs: overview (status, frame, cart and pinned product from `cart`, the sound state and its mean and peak dB from `audio`, start/stop detection), session & schedules, config (edit name/brand/active and delete for manual rows, admin only; refresh cookie for a Shopee manual row) | `GET /shops/:key`, `GET /shops/:key/frame`, `POST /shops/:key/detection/start\|stop`; backend `PATCH` / `DELETE /live-qc/channels/{id}` (`channel_id` of the row); `POST /shopee/seller-account` to refresh an expired cookie |
 | Add channel `/dashboard/live-qc/channels/new`      | admin only: a TikTok username, or a Shopee cookie (the admin calls the service first, then the backend with the ids it returned) | brand_tiktok rows are read-only. TikTok: backend `POST /live-qc/channels`. Shopee: service `POST /shopee/seller-account`, then backend `POST /live-qc/channels` with `{platform: "shopee", shopee_user_id, shopee_shop_id, username, name, brand_id}`. The cookie is never sent to the backend |
-| Live wall `/dashboard/live-qc/wall`                | grid of live streams played with `mpegts.js` (FLV), sound on one tile at a time; a badge on a tile from `cart_state` (and the pinned product name) | `GET /wall`; on a player error or a 15 s stall, `POST /wall/:key/refresh` with backoff                                        |
-| Settings `/dashboard/live-qc/settings`             | detector (mpv/ffmpeg), mpv window grid and position, live-only, preview                         | `GET /settings/layout`, `PUT /settings/layout`                                                                                |
+| Live wall `/dashboard/live-qc/wall`                | grid of live streams played with `mpegts.js` (FLV), sound on one tile at a time; a badge on a tile from `cart_state` (and the pinned product name); a warning badge from `audio_state` when it is `silent` or `clipping` | `GET /wall`; on a player error or a 15 s stall, `POST /wall/:key/refresh` with backoff                                        |
+| Settings `/dashboard/live-qc/settings`             | detector (mpv/ffmpeg), the two audio thresholds, mpv window grid and position, live-only, preview                         | `GET /settings/layout`, `PUT /settings/layout`                                                                                |
 | Backend connection `/dashboard/live-qc/connection` | the backend session the admin pushed (masked email, role, counts, error), sync button | `GET /backend/status`, `POST /backend/sync`; `PUT` / `DELETE /backend/session` run from the admin's auth flow (Backend session) |
 
 Frontend setup the consumer adds:
@@ -602,3 +632,4 @@ All pages sit under one parent nav item, "Monitor Livestream", and are open to a
 - v1 + monitor owns jobs: while the monitor runs, each pass stops every running job outside the selection, standalone ones included (a standalone start for a key outside the selection ends at the next pass). Response shapes are unchanged.
 - v1 + live-only wall: `GET /wall` lists only live channels; `GET /settings/layout` and the desktop mpv window are unchanged. Response shapes are unchanged.
 - v1 + live cart: `ShopRow` (so `ShopDetail`) gains `cart` (`Cart | null`, new schema `CartDto` (shown as `Cart` in Shapes), new enum `CartState`: `ok`, `empty`, `missing_items`, `unknown`) and the tiles of `GET /wall` gain `cart_state` and `pinned_item_name` (both nullable). The service polls the backend's session cart for Shopee Open API channels and for manual Shopee channels with a shop id while their job sees the live (every 90 s, empty only after 2 empty polls); `cart` is `null` for every other channel, manual Shopee rows without a shop id and TikTok rows included (Live cart). Until the polling lands every `cart`, `cart_state` and `pinned_item_name` is `null`. Regenerate the consumer types.
+- v1 + audio level: `ShopRow` (so `ShopDetail`) gains `audio` (`Audio | null`, new schema `AudioDto` (shown as `Audio` in Shapes), new enum `AudioState`: `silent`, `ok`, `clipping`, `unknown`) and the tiles of `GET /wall` gain `audio_state` (nullable); `LayoutSettings` gains `audio_silent_mean_db` (default -60) and `audio_clipping_peak_db` (default -1). The service measures the sound of a live with the mpv or FFmpeg process the detector already runs (Audio level). Until the measurement lands every `audio` and `audio_state` is `null`. Regenerate the consumer types.
