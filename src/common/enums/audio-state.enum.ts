@@ -2,6 +2,5 @@
 export enum AudioState {
   SILENT = 'silent',
   OK = 'ok',
-  CLIPPING = 'clipping',
   UNKNOWN = 'unknown',
 }

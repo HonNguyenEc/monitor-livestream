@@ -11,7 +11,7 @@ describe('FfmpegFrameDetector', () => {
     [string, string, AbortSignal, ((reading: AudioReading | null) => void)?]
   >();
   const settings = {
-    get: () => Promise.resolve({ audio_silent_mean_db: -60, audio_clipping_peak_db: -1 }),
+    get: () => Promise.resolve({ audio_silent_mean_db: -60 }),
   };
   const available = jest.fn<Promise<boolean>, []>();
   const detector = new FfmpegFrameDetector(
@@ -95,11 +95,7 @@ describe('FfmpegFrameDetector', () => {
   });
 
   it('reports the level of each grab after its frame; silent needs two quiet samples in a row', async () => {
-    const readings: (AudioReading | null)[] = [
-      { meanDb: -80, peakDb: -70 },
-      { meanDb: -80, peakDb: -70 },
-      null,
-    ];
+    const readings: (AudioReading | null)[] = [{ meanDb: -80 }, { meanDb: -80 }, null];
     grab.mockImplementation(async (_url, _path, _signal, onAudio) => {
       onAudio?.(readings.shift() ?? null);
       return GrabOutcome.FRAME;

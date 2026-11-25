@@ -52,11 +52,11 @@ describe('WallService.wall', () => {
     states.update('a', {
       jobState: JobState.PLAYING,
       status: LiveStatus.LIVE,
-      audio: { state: AudioState.SILENT, mean_db: -80, peak_db: -70, checked_at: 'now' },
+      audio: { state: AudioState.SILENT, mean_db: -80, checked_at: 'now' },
     });
     states.update('c', {
       jobState: JobState.STOPPED,
-      audio: { state: AudioState.CLIPPING, mean_db: -3, peak_db: 0, checked_at: 'now' },
+      audio: { state: AudioState.OK, mean_db: -3, checked_at: 'now' },
     });
     const service = new WallService({} as ChannelDirectory, layout, detection, cart, states);
 
@@ -67,6 +67,7 @@ describe('WallService.wall', () => {
       ['c', false, 'url-c'],
     ]);
     expect(tiles.map((t) => t.audio_state)).toEqual([AudioState.SILENT, null]);
+    expect(tiles.map((t) => t.audio_mean_db)).toEqual([-80, null]);
     expect(tiles.map((t) => [t.cart_state, t.pinned_item_name])).toEqual([
       [CartState.MISSING_ITEMS, 'Serum'],
       [null, null],

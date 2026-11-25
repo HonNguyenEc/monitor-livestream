@@ -494,12 +494,14 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
             cart_state: _cart,
             pinned_item_name: _pin,
             audio_state: _audio,
+            audio_mean_db: _mean,
             ...tile
           }: {
             url: string | null;
             cart_state: string | null;
             pinned_item_name: string | null;
             audio_state: string | null;
+            audio_mean_db: number | null;
           }) => tile,
         ),
       ).toEqual(layout.tiles.filter((tile: { live: boolean }) => tile.live));

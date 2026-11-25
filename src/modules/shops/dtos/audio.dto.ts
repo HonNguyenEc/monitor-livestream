@@ -7,8 +7,6 @@ export class AudioDto {
   state: AudioState;
   /** Mean (RMS) level over the measurement window in dBFS, -120 at the lowest; null when the state is `unknown`. */
   mean_db: number | null;
-  /** Highest peak over the same window in dBFS (0 is full scale); null when the state is `unknown`. */
-  peak_db: number | null;
   /** Time of the last measurement; of the last attempt while the state is `unknown`. */
   checked_at: string;
 }

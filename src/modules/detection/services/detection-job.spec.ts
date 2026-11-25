@@ -598,7 +598,7 @@ describe('DetectionJob', () => {
   });
 
   describe('audio', () => {
-    const audio = { state: AudioState.OK, mean_db: -30, peak_db: -10, checked_at: 'now' };
+    const audio = { state: AudioState.OK, mean_db: -30, checked_at: 'now' };
 
     it('keeps the audio while live and drops it when the channel is not live any more', async () => {
       const { job, store, resolve, detect } = begin();

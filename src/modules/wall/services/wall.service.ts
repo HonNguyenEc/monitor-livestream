@@ -29,12 +29,14 @@ export class WallService {
         .filter((tile) => tile.live && this.detection.streamUrl(tile.key) !== null)
         .map((tile) => {
           const cart = this.cart.get(tile.key);
+          const audio = liveAudio(this.detectionState.get(tile.key));
           return {
             ...tile,
             url: this.detection.streamUrl(tile.key),
             cart_state: cart?.state ?? null,
             pinned_item_name: cart?.pinned_item_name ?? null,
-            audio_state: liveAudio(this.detectionState.get(tile.key))?.state ?? null,
+            audio_state: audio?.state ?? null,
+            audio_mean_db: audio?.mean_db ?? null,
           };
         }),
     };

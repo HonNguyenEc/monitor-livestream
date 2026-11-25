@@ -17,5 +17,4 @@ export interface LayoutSettings {
   detector: Detector;
   show_mpv: boolean;
   audio_silent_mean_db: number;
-  audio_clipping_peak_db: number;
 }

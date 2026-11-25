@@ -56,8 +56,4 @@ export class LayoutSettingsDto {
   /** Mean level below this, in dBFS, counts as silent. */
   @IsInt()
   audio_silent_mean_db: number;
-
-  /** Peak level at or above this, in dBFS, counts as clipping. */
-  @IsInt()
-  audio_clipping_peak_db: number;
 }

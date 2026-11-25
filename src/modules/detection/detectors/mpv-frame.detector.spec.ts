@@ -523,10 +523,9 @@ describe('MpvFrameDetector', () => {
   });
 
   describe('audio level', () => {
-    const THRESHOLDS = { show_mpv: false, audio_silent_mean_db: -60, audio_clipping_peak_db: -1 };
-    const levels = (rms: string, peak: string): Record<string, string> => ({
+    const THRESHOLDS = { show_mpv: false, audio_silent_mean_db: -60 };
+    const levels = (rms: string): Record<string, string> => ({
       'lavfi.astats.Overall.RMS_level': rms,
-      'lavfi.astats.Overall.Peak_level': peak,
     });
 
     beforeEach(() => {
@@ -535,7 +534,7 @@ describe('MpvFrameDetector', () => {
     });
 
     it('polls every 2 s and reports the window of the playing player', async () => {
-      ipc.audioMetadata.mockResolvedValue(levels('-41.5', '-38.5'));
+      ipc.audioMetadata.mockResolvedValue(levels('-41.5'));
       const ended = run();
       await tick(1_999);
       expect(ipc.audioMetadata).not.toHaveBeenCalled();
@@ -545,14 +544,14 @@ describe('MpvFrameDetector', () => {
 
       expect(ipc.audioMetadata).toHaveBeenCalledTimes(2);
       expect(report.audio).toHaveBeenLastCalledWith(
-        expect.objectContaining({ state: 'ok', mean_db: -41.5, peak_db: -38.5 }),
+        expect.objectContaining({ state: 'ok', mean_db: -41.5 }),
       );
       controller.abort();
       await ended;
     });
 
     it('is silent only after the full 10 s window, and a new threshold applies at once', async () => {
-      ipc.audioMetadata.mockResolvedValue(levels('-inf', '-inf'));
+      ipc.audioMetadata.mockResolvedValue(levels('-inf'));
       const ended = run();
       await tick(8_000);
       expect(report.audio).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'ok' }));
@@ -577,7 +576,7 @@ describe('MpvFrameDetector', () => {
       await tick(4_000);
 
       expect(report.audio).toHaveBeenCalledWith(
-        expect.objectContaining({ state: 'unknown', mean_db: null, peak_db: null }),
+        expect.objectContaining({ state: 'unknown', mean_db: null }),
       );
       controller.abort();
       await ended;
@@ -597,7 +596,7 @@ describe('MpvFrameDetector', () => {
 
     it('keeps polling after an unexpected failure, logging it once', async () => {
       const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
-      ipc.audioMetadata.mockResolvedValue(levels('-41.5', '-38.5'));
+      ipc.audioMetadata.mockResolvedValue(levels('-41.5'));
       settings.get.mockResolvedValueOnce(THRESHOLDS).mockRejectedValueOnce(new Error('disk'));
       const ended = run();
 
@@ -616,7 +615,7 @@ describe('MpvFrameDetector', () => {
     });
 
     it('stops polling with the player and leaves no timer behind', async () => {
-      ipc.audioMetadata.mockResolvedValue(levels('-41.5', '-38.5'));
+      ipc.audioMetadata.mockResolvedValue(levels('-41.5'));
       const ended = run();
       await tick(2_000);
 

@@ -150,6 +150,7 @@ describe('Monitor Livestream detection (e2e)', () => {
         cart_state: null,
         pinned_item_name: null,
         audio_state: null,
+        audio_mean_db: null,
       },
     ]);
     expect(refreshed.json()).toEqual({ url: 'https://cdn.example/fresh.flv' });

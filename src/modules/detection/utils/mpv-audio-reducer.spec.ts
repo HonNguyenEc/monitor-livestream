@@ -9,9 +9,9 @@ import {
   reduceMpvAudio,
 } from './mpv-audio-reducer';
 
-const T: AudioThresholds = { silentMeanDb: -60, clippingPeakDb: -1 };
+const T: AudioThresholds = { silentMeanDb: -60 };
 const NOW = Date.parse('2026-01-01T00:00:00Z');
-const sample = (rmsDb: number, peakDb: number): MpvPoll => ({ kind: 'sample', rmsDb, peakDb });
+const sample = (rmsDb: number): MpvPoll => ({ kind: 'sample', rmsDb });
 const UNAVAILABLE: MpvPoll = { kind: 'unavailable' };
 
 /** Feeds the polls 2 s apart and returns the last step. */
@@ -32,79 +32,39 @@ function feed(
 
 describe('reduceMpvAudio', () => {
   it.each([
-    ['one quiet poll is ok while the window fills', [sample(-90, -80)], AudioState.OK, -90, -80],
-    ['four quiet polls are still ok', Array(4).fill(sample(-90, -80)), AudioState.OK, -90, -80],
-    ['a full quiet window is silent', Array(5).fill(sample(-90, -80)), AudioState.SILENT, -90, -80],
-    [
-      'digital silence is -120 and silent',
-      Array(5).fill(sample(-120, -120)),
-      AudioState.SILENT,
-      -120,
-      -120,
-    ],
-    [
-      'a full window at the threshold is ok',
-      Array(5).fill(sample(-60, -50)),
-      AudioState.OK,
-      -60,
-      -50,
-    ],
-    ['one loud poll is not clipping', [sample(-30, -0.5)], AudioState.OK, -30, -0.5],
-    [
-      'two of five polls at the threshold are clipping',
-      [sample(-30, -0.5), sample(-30, -20), sample(-30, -20), sample(-30, -1)],
-      AudioState.CLIPPING,
-      -30,
-      -0.5,
-    ],
-    [
-      'loud, quiet, loud inside the window is clipping',
-      [sample(-30, -0.5), sample(-30, -20), sample(-30, -0.5)],
-      AudioState.CLIPPING,
-      -30,
-      -0.5,
-    ],
-    [
-      'a loud poll that left the window is not counted',
-      [sample(-30, -0.5), ...Array(4).fill(sample(-30, -20)), sample(-30, -0.5)],
-      AudioState.OK,
-      -30,
-      -0.5,
-    ],
-    [
-      'clipping wins over a silent window',
-      [...Array(3).fill(sample(-120, -120)), sample(-120, -0.5), sample(-120, -0.5)],
-      AudioState.CLIPPING,
-      -120,
-      -0.5,
-    ],
-    [
-      'a peak exactly at the threshold counts as loud',
-      [sample(-20, -1), sample(-20, -1)],
-      AudioState.CLIPPING,
-      -20,
-      -1,
-    ],
-  ])('%s', (_name, polls, state, mean, peak) => {
-    expect(feed(polls as MpvPoll[]).audio).toMatchObject({
-      state,
-      mean_db: mean,
-      peak_db: peak,
+    ['one quiet poll is ok while the window fills', [sample(-90)], AudioState.OK, -90],
+    ['four quiet polls are still ok', Array(4).fill(sample(-90)), AudioState.OK, -90],
+    ['a full quiet window is silent', Array(5).fill(sample(-90)), AudioState.SILENT, -90],
+    ['digital silence is -120 and silent', Array(5).fill(sample(-120)), AudioState.SILENT, -120],
+    ['a full window at the threshold is ok', Array(5).fill(sample(-60)), AudioState.OK, -60],
+  ])('%s', (_name, polls, state, mean) => {
+    expect(feed(polls as MpvPoll[]).audio).toMatchObject({ state, mean_db: mean });
+  });
+
+  it('reports the mean of the window so far on every poll', () => {
+    const means: (number | null | undefined)[] = [];
+    let window = EMPTY_MPV_AUDIO;
+    [-40, -120, -40].forEach((rms, i) => {
+      const step = reduceMpvAudio(window, sample(rms), T, NOW + i * 2_000);
+      window = step.window;
+      means.push(step.audio?.mean_db);
     });
+
+    expect(means).toEqual([-40, -43, -41.8]);
   });
 
   it('keeps only the last 5 polls and averages power, not dB', () => {
-    const { audio } = feed([sample(-10, -5), ...Array(5).fill(sample(-120, -100))]);
+    const { audio } = feed([sample(-10), ...Array(5).fill(sample(-120))]);
 
-    expect(audio).toMatchObject({ state: AudioState.SILENT, mean_db: -120, peak_db: -100 });
-    expect(feed([sample(-40, -30), sample(-120, -100)]).audio?.mean_db).toBe(-43);
+    expect(audio).toMatchObject({ state: AudioState.SILENT, mean_db: -120 });
+    expect(feed([sample(-40), sample(-120)]).audio?.mean_db).toBe(-43);
   });
 
   it('applies a changed threshold to the next poll', () => {
-    const first = feed(Array(5).fill(sample(-70, -50)));
+    const first = feed(Array(5).fill(sample(-70)));
     expect(first.audio?.state).toBe(AudioState.SILENT);
 
-    const next = feed([sample(-70, -50)], { ...T, silentMeanDb: -80 }, first.window);
+    const next = feed([sample(-70)], { ...T, silentMeanDb: -80 }, first.window);
 
     expect(next.audio?.state).toBe(AudioState.OK);
   });
@@ -115,12 +75,12 @@ describe('reduceMpvAudio', () => {
 
       const six = feed(Array(6).fill(UNAVAILABLE)).audio;
 
-      expect(six).toMatchObject({ state: AudioState.UNKNOWN, mean_db: null, peak_db: null });
+      expect(six).toMatchObject({ state: AudioState.UNKNOWN, mean_db: null });
     });
 
     it('a sample ends the stretch and the window starts afresh after unknown', () => {
       const unknown = feed(Array(6).fill(UNAVAILABLE));
-      const recovered = feed([sample(-90, -80)], T, unknown.window);
+      const recovered = feed([sample(-90)], T, unknown.window);
 
       expect(recovered.audio).toMatchObject({ state: AudioState.OK, mean_db: -90 });
       expect(recovered.window.unavailableSinceMs).toBeNull();
@@ -131,22 +91,16 @@ describe('reduceMpvAudio', () => {
 
 describe('pollOf', () => {
   it('reads the astats strings, -inf as -120', () => {
-    expect(
-      pollOf({
-        'lavfi.astats.Overall.RMS_level': '-inf',
-        'lavfi.astats.Overall.Peak_level': '-38.500000',
-      }),
-    ).toEqual({ kind: 'sample', rmsDb: -120, peakDb: -38.5 });
+    expect(pollOf({ 'lavfi.astats.Overall.RMS_level': '-inf' })).toEqual({
+      kind: 'sample',
+      rmsDb: -120,
+    });
   });
 
   it('is unavailable for null and no poll for a map without levels', () => {
     expect(pollOf(null)).toEqual({ kind: 'unavailable' });
     expect(pollOf({})).toBeUndefined();
-    expect(
-      pollOf({ 'lavfi.astats.Overall.RMS_level': ' ', 'lavfi.astats.Overall.Peak_level': '' }),
-    ).toBeUndefined();
-    expect(
-      pollOf({ 'lavfi.astats.Overall.RMS_level': 'x', 'lavfi.astats.Overall.Peak_level': '-3' }),
-    ).toBeUndefined();
+    expect(pollOf({ 'lavfi.astats.Overall.RMS_level': ' ' })).toBeUndefined();
+    expect(pollOf({ 'lavfi.astats.Overall.RMS_level': 'x' })).toBeUndefined();
   });
 });

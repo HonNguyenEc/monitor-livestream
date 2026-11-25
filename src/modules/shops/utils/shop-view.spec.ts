@@ -92,7 +92,7 @@ describe('toShopRow', () => {
   });
 
   it('shows the audio only while the job runs and sees the live', () => {
-    const audio = { state: AudioState.CLIPPING, mean_db: -3, peak_db: -0.4, checked_at: 'now' };
+    const audio = { state: AudioState.SILENT, mean_db: -80, checked_at: 'now' };
     const live = { ...IDLE_DETECTION, jobState: JobState.PLAYING, status: LiveStatus.LIVE, audio };
 
     expect(toShopRow(SHOP, {}, live, NO_KIND).audio).toEqual(audio);

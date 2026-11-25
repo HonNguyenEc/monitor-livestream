@@ -1,19 +1,16 @@
 import { AudioState } from '../../../common/enums/audio-state.enum';
 import type { AudioDto } from '../../shops/dtos/audio.dto';
 import {
-  ASTATS_PEAK_KEY,
   ASTATS_RMS_KEY,
   ASTATS_SILENCE,
   AUDIO_FLOOR_DB,
-  CLIPPING_SAMPLES,
   MPV_AUDIO_UNAVAILABLE_MS,
   MPV_AUDIO_WINDOW_SAMPLES,
 } from '../constants/audio.constants';
-import { AudioReading, AudioThresholds, audioOf, isBelowSilent, isClipping } from './audio-level';
+import { AudioReading, AudioThresholds, audioOf, isBelowSilent } from './audio-level';
 
 interface MpvSample {
   rmsDb: number;
-  peakDb: number;
 }
 
 /** What one poll of `af-metadata/lvl` told; an IPC error or a map without levels is no poll at all. */
@@ -44,17 +41,13 @@ function parseAstatsDb(value: unknown): number | null {
 export function pollOf(metadata: Record<string, unknown> | null): MpvPoll | undefined {
   if (metadata === null) return { kind: 'unavailable' };
   const rmsDb = parseAstatsDb(metadata[ASTATS_RMS_KEY]);
-  const peakDb = parseAstatsDb(metadata[ASTATS_PEAK_KEY]);
-  return rmsDb === null || peakDb === null ? undefined : { kind: 'sample', rmsDb, peakDb };
+  return rmsDb === null ? undefined : { kind: 'sample', rmsDb };
 }
 
-/** Power mean of the RMS levels and the highest peak. */
+/** Power mean of the RMS levels. */
 function windowReading(samples: MpvSample[]): AudioReading {
   const power = samples.reduce((sum, { rmsDb }) => sum + 10 ** (rmsDb / 10), 0) / samples.length;
-  return {
-    meanDb: 10 * Math.log10(power),
-    peakDb: Math.max(...samples.map(({ peakDb }) => peakDb)),
-  };
+  return { meanDb: 10 * Math.log10(power) };
 }
 
 export function reduceMpvAudio(
@@ -76,11 +69,7 @@ export function reduceMpvAudio(
   const samples = [...window.samples, poll].slice(-MPV_AUDIO_WINDOW_SAMPLES);
   const reading = windowReading(samples);
   const full = samples.length === MPV_AUDIO_WINDOW_SAMPLES;
-  const loud = samples.filter(({ peakDb }) => isClipping(peakDb, thresholds)).length;
-  const state = loud >= CLIPPING_SAMPLES
-    ? AudioState.CLIPPING
-    : full && isBelowSilent(reading.meanDb, thresholds)
-      ? AudioState.SILENT
-      : AudioState.OK;
+  const state =
+    full && isBelowSilent(reading.meanDb, thresholds) ? AudioState.SILENT : AudioState.OK;
   return { window: { samples, unavailableSinceMs: null }, audio: audioOf(state, reading, nowMs) };
 }

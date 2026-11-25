@@ -94,7 +94,7 @@ describe('FfmpegFrameGrabber', () => {
     ffmpegWrites('JPEG', { ...OK, exitCode: 1 });
     await grabber.grab('u', destination, live(), onAudio);
 
-    expect(onAudio.mock.calls).toEqual([[{ meanDb: -41.5, peakDb: -38.4 }], [null], [null]]);
+    expect(onAudio.mock.calls).toEqual([[{ meanDb: -41.5 }], [null], [null]]);
   });
 
   it('counts a non-zero exit that wrote a frame as a frame, with audio unknown', async () => {

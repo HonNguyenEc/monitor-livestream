@@ -24,7 +24,6 @@ describe('cleanLayoutSettings', () => {
       'detector',
       'show_mpv',
       'audio_silent_mean_db',
-      'audio_clipping_peak_db',
     ]);
   });
 
@@ -50,13 +49,20 @@ describe('cleanLayoutSettings', () => {
     });
   });
 
-  it('clamps the audio thresholds to their range', () => {
-    expect(
-      cleanLayoutSettings({ audio_silent_mean_db: -500, audio_clipping_peak_db: 5 }),
-    ).toMatchObject({ audio_silent_mean_db: -120, audio_clipping_peak_db: 0 });
-    expect(
-      cleanLayoutSettings({ audio_silent_mean_db: -10, audio_clipping_peak_db: -50 }),
-    ).toMatchObject({ audio_silent_mean_db: -30, audio_clipping_peak_db: -20 });
+  it('clamps the silent threshold to its range', () => {
+    expect(cleanLayoutSettings({ audio_silent_mean_db: -500 })).toMatchObject({
+      audio_silent_mean_db: -120,
+    });
+    expect(cleanLayoutSettings({ audio_silent_mean_db: -10 })).toMatchObject({
+      audio_silent_mean_db: -30,
+    });
+  });
+
+  it('ignores the retired clipping key of a stored file', () => {
+    const cleaned = cleanLayoutSettings({ audio_silent_mean_db: -70, audio_clipping_peak_db: -3 });
+
+    expect(cleaned).toMatchObject({ audio_silent_mean_db: -70 });
+    expect(cleaned).not.toHaveProperty('audio_clipping_peak_db');
   });
 
   it('truncates like int(float(value)) and reads numeric strings and booleans', () => {

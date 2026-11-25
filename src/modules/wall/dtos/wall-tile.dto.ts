@@ -15,4 +15,6 @@ export class WallTileDto extends LayoutTileDto {
   /** `audio.state` of the channel's row; null when it is not measured. */
   @ApiProperty({ enum: AudioState, enumName: 'AudioState', nullable: true })
   audio_state: AudioState | null;
+  /** `audio.mean_db` of the channel's row: the level the silent verdict uses; null when it is not measured. */
+  audio_mean_db: number | null;
 }
