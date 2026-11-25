@@ -84,6 +84,9 @@ function streamless(
 export class ShopeeSellerCenterResolver implements PlatformResolver {
   private readonly logger = new Logger(ShopeeSellerCenterResolver.name);
 
+  /** Cookie each channel last saw refused, so a live is not re-tried with it every minute. Memory only. */
+  private readonly refused = new Map<string, { cookie: string; failure: ResolveFailure }>();
+
   constructor(private readonly client: SellerCenterClient) {}
 
   supports(request: ResolveRequest): boolean {
@@ -99,6 +102,10 @@ export class ShopeeSellerCenterResolver implements PlatformResolver {
       if (!cookie) return await this.statusOnly(request, deadline, noCookie);
       if (INVALID_COOKIE_CHARS.test(cookie))
         return await this.statusOnly(request, deadline, badCookie);
+      const known = this.refused.get(request.key);
+      if (known?.cookie === cookie && request.userId) {
+        return await this.statusOnly(request, deadline, known.failure);
+      }
       const lookup = await this.findSession(request, cookie, deadline);
       if ('failure' in lookup) return lookup.failure;
       const info = await this.client.sessionInfo(
@@ -108,7 +115,11 @@ export class ShopeeSellerCenterResolver implements PlatformResolver {
         deadline.signal,
       );
       const result = this.fromSessionInfo(lookup.sessionId, info);
-      if (result.ok || result.code !== ResolveFailureCode.SELLER_CENTER_AUTH_FAILED) return result;
+      if (result.ok || result.code !== ResolveFailureCode.SELLER_CENTER_AUTH_FAILED) {
+        this.refused.delete(request.key);
+        return result;
+      }
+      this.refused.set(request.key, { cookie, failure: result });
       return streamless(lookup, result);
     } catch (error) {
       if (deadline.signal?.aborted) return cancelled();

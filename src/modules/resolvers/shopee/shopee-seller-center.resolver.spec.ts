@@ -374,6 +374,28 @@ describe('ShopeeSellerCenterResolver', () => {
       });
     });
 
+    it('does not send a refused cookie again while it is unchanged, and tries a changed one', async () => {
+      client.sessionInfo.mockResolvedValue(infoHttp403());
+      const refused = await resolver.resolve(REQUEST);
+      expect(client.sessionInfo).toHaveBeenCalledTimes(1);
+
+      const again = await resolver.resolve(REQUEST);
+      expect(client.sessionInfo).toHaveBeenCalledTimes(1);
+      expect(again).toMatchObject({
+        ok: true,
+        urls: [],
+        sessionId: String(SESSION_ID),
+        noStream: { code: ResolveFailureCode.SELLER_CENTER_AUTH_FAILED },
+      });
+      expect(JSON.stringify(again)).not.toContain(TEST_COOKIE);
+      expect(refused.ok).toBe(true);
+
+      client.sessionInfo.mockResolvedValue(liveInfo());
+      const changed = await resolver.resolve({ ...REQUEST, cookie: `${TEST_COOKIE}x` });
+      expect(client.sessionInfo).toHaveBeenCalledTimes(2);
+      expect(changed).toMatchObject({ ok: true, urls: [STREAM_URL] });
+    });
+
     it('reports a cookie with unsendable characters as a live with invalid_cookie', async () => {
       expect(await resolver.resolve({ ...REQUEST, cookie: 'abc\r\ndef' })).toMatchObject({
         ok: true,

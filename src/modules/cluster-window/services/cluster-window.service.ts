@@ -229,9 +229,10 @@ export class ClusterWindowService implements OnModuleDestroy {
       // A waiting channel needs its tile in the window too, before any mpv draws into it.
       for (const [key, tile] of this.joined) tile.wid ??= this.ask(window, key, tile);
       const joined = [...this.joined].map(([key, { label, brandId }]) => {
-        const { status, title } = this.detection.get(key);
+        const { status, title, reasonCode } = this.detection.get(key);
         const { kind } = this.backend.liveKind(brandId, title);
-        return { key, label, live: status === LiveStatus.LIVE, kind };
+        // A live with a reason has no stream here (cookie needed), so there is nothing to draw.
+        return { key, label, live: status === LiveStatus.LIVE && reasonCode === null, kind };
       });
       const view = clusterView(joined, settings, this.size ?? fallbackSize(settings));
       const text = JSON.stringify(view);

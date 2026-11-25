@@ -10,6 +10,11 @@ import {
 } from '../../resolvers/models/resolve-result.model';
 import { Channel } from '../../shops';
 import { DetectorEnd } from '../detectors/frame-detector.interface';
+import { CartPoller } from '../../cart';
+import { LayoutService } from '../../layout';
+import { ChannelDirectory } from '../../shops';
+import { WallService } from '../../wall/services/wall.service';
+import { DetectionService } from './detection.service';
 import { STREAMLESS_RECHECK_MS } from '../constants/detection.constants';
 import { advance, NOT_LIVE, rig, Rig, SECOND, shopee } from './detection-job.rig';
 
@@ -20,6 +25,7 @@ const REFUSED = failed(ResolveFailureCode.SELLER_CENTER_AUTH_FAILED, 'x');
 const streamless = (noStream = MISSING): ResolveSuccess =>
   liveWithoutStream('d', TITLE, SESSION, noStream);
 const manual: Channel = { ...shopee, shopId: 55 };
+const tile = { key: manual.key, label: 'a', live: true, visible: true };
 
 describe('DetectionJob live without a stream', () => {
   let current: Rig;
@@ -51,8 +57,44 @@ describe('DetectionJob live without a stream', () => {
       reasonCode: ReasonCode.COOKIE_MISSING,
       title: TITLE,
       audio: null,
+      framePath: null,
+      frameAtMs: null,
       nextCheckAt: expect.any(String),
     });
+  });
+
+  it('drops the stream, stops the detector and leaves the wall when a playing live loses its cookie', async () => {
+    const { job, store, resolve, detect } = begin();
+    let stopped = false;
+    resolve
+      .mockResolvedValueOnce(resolved(['https://cdn.example/live.flv'], 'ok', TITLE, SESSION))
+      .mockResolvedValue(streamless());
+    detect.mockImplementationOnce(async ({ report, signal }) => {
+      report.frame();
+      await new Promise((done) => setTimeout(done, SECOND));
+      stopped = !signal.aborted;
+      return DetectorEnd.LOST_FRAMES;
+    });
+    const detection = { streamUrl: () => job.streamUrl } as unknown as DetectionService;
+    const layout = { snapshot: () => Promise.resolve({ settings: {}, tiles: [tile] }) };
+    const wall = new WallService(
+      {} as ChannelDirectory,
+      layout as unknown as LayoutService,
+      detection,
+      { get: () => null } as unknown as CartPoller,
+      store,
+    );
+
+    job.start();
+    await advance(0);
+    expect((await wall.wall()).tiles).toHaveLength(1);
+
+    await advance(SECOND + 3 * SECOND + STREAMLESS_RECHECK_MS);
+
+    expect(stopped).toBe(true);
+    expect(job.streamUrl).toBeNull();
+    expect(store.get(manual.key)).toMatchObject({ status: LiveStatus.LIVE, framePath: null });
+    expect((await wall.wall()).tiles).toEqual([]);
   });
 
   it('reports cookie_invalid when the cookie was refused', async () => {

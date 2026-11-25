@@ -254,6 +254,8 @@ export class DetectionJob {
     this.setState(JobState.WAITING, {
       title: step.title,
       audio: null,
+      framePath: null,
+      frameAtMs: null,
       nextCheckAt: new Date(Date.now() + STREAMLESS_RECHECK_MS).toISOString(),
     });
     return STREAMLESS_RECHECK_MS;
