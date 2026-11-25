@@ -156,7 +156,7 @@ Every non-2xx response has the same envelope as livestream-backend, so `getDetai
 | `platform`  | `tiktok`, `shopee`                                                                                                                                                                  |
 | `source`    | `manual` (row of the backend channel table), `brand_tiktok` (TikTok channel derived from a brand's `tiktok_configs`, read-only), `backend` (Shopee Open API brand synced from livestream-backend); `local` is gone                                                                                  |
 | `status`    | `live`, `offline` (platform says not live), `unknown` (could not tell), `no_signal` (stream opened but no frames), `checking` (job running, no verdict yet), `not_checked` (no job) |
-| `job_state` | `stopped`, `retrying`, `waiting` (sleeping until `next_check_at` after the platform said not live), `checking_image`, `playing`, `stopping`, `error`                                                                                                             |
+| `job_state` | `stopped`, `retrying`, `waiting` (sleeping until `next_check_at` after the platform said not live, or between two checks of a live whose stream is not available without a cookie), `checking_image`, `playing`, `stopping`, `error`                                                                                                             |
 | `reason_code` | `not_live`, `no_stream_url`, `cookie_missing`, `cookie_invalid`, `cookie_store_unreadable`, `seller_center_no_access`, `invalid_live_url`, `missing_user_id`, `lookup_failed`, `platform_unreachable`, `backend_not_connected`, `backend_error`, `unsupported`, `tool_missing`, `player_failed`, `no_frames`, `internal_error` (see Detection behaviour) |
 | `detector`  | `mpv`, `ffmpeg`                                                                                                                                                                     |
 | `live_kind` | `ai` (our AI avatar hosts the live), `human` |
@@ -199,7 +199,7 @@ ShopRow = {
   key: string; platform: Platform; label: string; source: 'manual' | 'brand_tiktok' | 'backend';
   channel_id: string | null;  // id of the backend channel-table row (PATCH / DELETE /live-qc/channels/{id}); null for brand_tiktok and backend rows
   status: Status; job_state: JobState; attempts: number; message: string | null;
-  reason_code: ReasonCode | null;   // why the channel is not live; null when there is nothing to explain (set by detection while a job runs or ended in error)
+  reason_code: ReasonCode | null;   // why the channel is not live; null when there is nothing to explain (set by detection while a job runs or ended in error). A manual Shopee row that is `live` without a stream carries `cookie_missing` or `cookie_invalid` here (see "Shopee live status without a stream")
   checked_at: string | null; live_since: string | null;
   next_check_at: string | null; // ISO time of the next attempt while job_state is `waiting`; null in every other state
   frame_url: string | null;   // path from the host root, e.g. /api/v1/shops/<key>/frame?t=<ms>; null until the first frame
@@ -394,16 +394,28 @@ Wait before the next attempt, by platform (a backend channel counts as `shopee`)
 - A yt-dlp run killed at its timeout is reported as `yt-dlp timed out`.
 - yt-dlp and FFmpeg are looked up in the `tools` folder of the data folder, then (installed copy) the `tools` folder beside the executable, then on PATH; none found is `tool_missing`. The installer ships FFmpeg (a pinned LGPL build) in that `tools` folder, and mpv 0.42.0 in the `mpv` folder beside the executable, which the player lookup checks first; yt-dlp is not shipped. At most 2 yt-dlp processes run at once, and a run that waits for a free slot spends its budget while it waits.
 
+### Shopee live status without a stream
+
+A manual Shopee row with a `shopee_user_id` gets its live status from the public ongoing-live lookup (the one the cookie flow already uses first), which needs no cookie. The stream URL needs the Seller Center session info, which does need one, so without a usable cookie the row shows the status but has no picture.
+
+- **Not live** (the lookup finds no ongoing live): the normal `offline` / `not_live` verdict, `job_state: waiting` and the offline back-off of Detection timing.
+- **Live, and no cookie is stored**: `status: live`, `reason_code: cookie_missing`, `title` and `live_kind` from the lookup's title (the live kind rules apply as for any title), `job_state: waiting` with `next_check_at` 60 s ahead (the job checks the lookup again at that constant cadence; no detector, mpv or FFmpeg is started), `audio: null`, `frame_url` as the job last left it (no frame is taken), `message: null` as always. The admin writes the text from `reason_code`: a Seller Center cookie is needed to see the picture.
+- **Live, and Seller Center refuses the stored cookie** (or the stored cookie has characters a header cannot carry): the same row with `reason_code: cookie_invalid`.
+- **Cart.** The session id of the lookup is the id the cart check needs, with the row's shop id, so a live row with a `shopee_shop_id` has its `cart` polled as for any live row (Live cart); the cookie is not needed.
+- **Wall.** The row is not a wall tile of `GET /wall`, which lists the live channels that have a stream to play; `GET /settings/layout` keeps listing it as a running job.
+- **Lookup failure** (network, bad body, a non-ok answer): `unknown` / `lookup_failed` or `platform_unreachable`, retried after 15 s, as today. A row without `shopee_user_id` and without a cookie stays `unknown` / `cookie_missing` and waits for a cookie.
+- Once a cookie resolves the stream, the row behaves as before: `checking_image`, `playing`, `audio`, `frame_url`.
+
 ### Reason codes and the verdict table
 
-`reason_code` says why a row is not live (`null` when there is nothing to explain). The service exposes codes only; the admin owns the operator text and the next step (for `cookie_missing` and `cookie_invalid`: update the cookie).
+`reason_code` says why a row is not live (`null` when there is nothing to explain; the one exception is a live Shopee row without a stream, below). The service exposes codes only; the admin owns the operator text and the next step (for `cookie_missing` and `cookie_invalid`: update the cookie).
 
 | `reason_code`             | Meaning                                                              |
 | ------------------------- | -------------------------------------------------------------------- |
 | `not_live`                | The platform says the channel is not live                            |
 | `no_stream_url`           | Live, but no playable stream URL was found                           |
-| `cookie_missing`          | The Shopee channel has no stored Seller Center cookie                |
-| `cookie_invalid`          | Seller Center refused the stored cookie; the operator must update it |
+| `cookie_missing`          | The Shopee channel has no stored Seller Center cookie (on a `live` row: the live is known, its stream is not) |
+| `cookie_invalid`          | Seller Center refused the stored cookie; the operator must update it (on a `live` row: as above) |
 | `cookie_store_unreadable` | `shopee_cookies.json` cannot be read; updating a cookie would fail the same way, so the operator is not asked to |
 | `seller_center_no_access` | The Seller Center account cannot reach this channel                  |
 | `invalid_live_url`        | Never produced now that `live_url` is gone; kept in the enum                             |
@@ -425,6 +437,8 @@ Failed resolve (`ResolveFailureCode`) to `status` / `reason_code`:
 | `not_live`                                     | `offline` | `not_live`                |
 | `no_play_url`                                  | `unknown` | `no_stream_url`           |
 | `missing_cookie`                               | `unknown` | `cookie_missing`          |
+
+A manual Shopee row with a `shopee_user_id` never resolves to `missing_cookie` while the public lookup answers: see "Shopee live status without a stream".
 | `invalid_cookie`                               | `unknown` | `cookie_invalid`          |
 | `seller_center_auth_failed`                    | `unknown` | `cookie_invalid`          |
 | `seller_center_no_access`                      | `unknown` | `seller_center_no_access` |
@@ -510,7 +524,7 @@ For a live, the service tells the operator what is in the cart, which product is
 
 - **Scope.** Shopee Open API channels (`source: "backend"`, polled with their own brand through `GET /brands/{brand_id}/livestream/session_cart`) and manual Shopee rows that have a `shopee_shop_id` (polled through `GET /live-qc/session_cart?shop_id=&session_id=`; the brand is not used) are checked. `cart` is `null` for every other row (manual Shopee rows without a shop id, TikTok rows), and `null` means "not checked for this channel", never "empty cart".
 - **When.** A channel is polled only while its detection job sees it live (`status: "live"`, job running), every 90 s. The cart timer is per channel: it starts when the job first reports live and is owned by the cart poller, not by the backend sync loop, so each live job has its own timer, which stops with the job. The first poll runs at once when the job reports live. When the channel is no longer live, the job ends or the backend session ends, `cart` goes back to `null` at once and the next live starts fresh. Reads of `GET /shops` never poll (Reads have no side effects).
-- **Session id.** The id polled is the unmasked one of the resolve that found this live; never the masked value the API shows, and never a schedule's session id unless it is the resolved one. For a backend channel it comes from the backend `play_url` answer; for a manual Shopee row it is the numeric Shopee session id of the Seller Center ongoing-live lookup (the one `sessionInfo` then confirms as live), so it needs the row's cookie to have resolved the live. A live that was not resolved that way (no cookie, resolve failed, a stream found by another route) is not polled (`cart` stays `null`). When the resolved session id changes while the job stays live, `cart` and the empty counter reset (`cart` is `null` until the first good poll of the new id).
+- **Session id.** The id polled is the unmasked one of the resolve that found this live; never the masked value the API shows, and never a schedule's session id unless it is the resolved one. For a backend channel it comes from the backend `play_url` answer; for a manual Shopee row it is the numeric Shopee session id of the Seller Center ongoing-live lookup (the one `sessionInfo` then confirms as live), the public lookup finds it without a cookie, and with a cookie `sessionInfo` then confirms it as live. A live that was not resolved that way (resolve failed, a stream found by another route) is not polled (`cart` stays `null`). When the resolved session id changes while the job stays live, `cart` and the empty counter reset (`cart` is `null` until the first good poll of the new id).
 - **Not checkable.** A `400` (manual `SPIM-` or non-numeric session id) or `403` (out of the account's scope) for a session id, and on the shop route a `404` (no accessible active brand holds that shop) or `409` (several accessible brands hold it), means that id cannot be checked: `cart` is `null` (a cart already held is cleared) and the service does not poll that id again. Polling resumes only with a new session id or a new live, by design: a transient `403` waits for that. A `401` follows the existing token refresh / `BACKEND_NOT_CONNECTED` path and counts as a failed poll.
 - **State.** `cart.state` is decided by the last good poll:
   - `empty`: the backend said `is_live` with `cart_count` 0 on 2 consecutive polls. The first empty poll alone gives a non-null `cart` with `count` 0 and `state: "unknown"`, which hides the moment right after a live starts or an item set is applied; `empty` can therefore appear at the earliest about 90 s after the first empty poll;
@@ -543,11 +557,11 @@ For a live, the service tells the operator whether its sound is silent or clippi
 
 ### Wall tile rule
 
-As in the Python tool, a channel has a wall tile only while its job runs (`retrying`, `waiting`, `checking_image` or `playing`). A channel without a running job is not in `tiles` of `GET /settings/layout` or `GET /wall`. Live channels come first, then the others in the order their jobs started; with `live_only`, only live ones are listed. A tile of a channel that no longer exists is not listed. `GET /wall` narrows this list further to live channels (see Wall); `GET /settings/layout` keeps the full list, as it previews the desktop mpv window.
+As in the Python tool, a channel has a wall tile only while its job runs (`retrying`, `waiting`, `checking_image` or `playing`). A channel without a running job is not in `tiles` of `GET /settings/layout` or `GET /wall`. Live channels come first, then the others in the order their jobs started; with `live_only`, only live ones are listed. A tile of a channel that no longer exists is not listed. `GET /wall` narrows this list further to live channels that have a stream (see Wall); `GET /settings/layout` keeps the full list, as it previews the desktop mpv window.
 
 ### Wall
 
-- `GET /settings/layout` lists tiles by the wall tile rule above. `GET /wall` lists only the live ones, in the same order, so the admin count of channels is the number of live channels; `visible` is the one the layout gives the tile. A channel that just dropped stays listed until its live status ends (the live grace). Every tile of `GET /wall` has the stream URL its job resolved last (`null` until a resolve lands); the read never resolves.
+- `GET /settings/layout` lists tiles by the wall tile rule above. `GET /wall` lists only the live ones that have a resolved stream URL (a live Shopee row without a cookie is not one), in the same order, so the admin count of channels is the number of live channels; `visible` is the one the layout gives the tile. A channel that just dropped stays listed until its live status ends (the live grace). Every tile of `GET /wall` has the stream URL its job resolved last, never `null`; the read never resolves.
 - `POST /wall/:key/refresh` resolves a new URL now, for any existing channel, with or without a job. Callers that arrive while a resolve of the same key runs share it. A running job keeps the new URL for the next viewers. When nothing resolves (not live, a failed lookup, an unreadable cookie file), the answer is `502 STREAM_UNAVAILABLE`.
 
 ### Reads have no side effects
@@ -620,6 +634,7 @@ All pages sit under one parent nav item, "Monitor Livestream", and are open to a
 - v1 + bundled tools: the installer ships mpv and FFmpeg beside the executable, and an installed service finds FFmpeg there after the data folder's `tools`. Response shapes are unchanged.
 - v1 + mpv window: shown mpv players draw into tiles of one desktop window that follows the layout settings and saves its own place. Response shapes are unchanged.
 - v1 + stream URL check: a stream URL from the TikTok room API or a backend `play_url` that is not http(s) is never played (it would reach mpv as an option); a backend answer with only such a URL is `no_play_url`. Response shapes are unchanged.
+- v1 + Shopee status without a cookie: no shape changes. A manual Shopee row with a `shopee_user_id` and no usable cookie shows `live` (with `title`, `live_kind`, `cart`, `reason_code` `cookie_missing` or `cookie_invalid`, `job_state` `waiting` re-checked every 60 s, `audio` null) instead of `unknown` / `cookie_missing`, and is left out of `GET /wall` until it has a stream (Shopee live status without a stream).
 - v1 + waiting tiles: the mpv window holds a tile for every running job from its start, `○  chờ live` until its mpv draws into it, as in Python; it shows only with `enabled` on. Response shapes are unchanged.
 - v1 + access token: every route under `/api/v1` except `GET /health` needs `Authorization: Bearer <token>`, otherwise `401 UNAUTHORIZED` (new code); the admin gets the token from the pairing page `GET /pair?origin=<admin origin>` by `postMessage` (Security). CORS allows the `Authorization` header. The OpenAPI document declares the `bearer` scheme and `401` on those operations. `POST /backend/login` refuses an `http://` backend that is not loopback with `400 BACKEND_LOGIN_FAILED`. Response shapes are unchanged; regenerate the consumer types for the new error code.
 - v1 + admin session: the service no longer logs in to livestream-backend by itself. `POST /backend/login` and `POST /backend/logout` are removed (`404`); the admin pushes the session of its logged-in account with `PUT /backend/session` (`BackendSession`, checked with `GET /auth/me/access`) and forgets it with `DELETE /backend/session` (Backend session). Any role is accepted; the admin/super_admin rule is gone. New code `400 BACKEND_SESSION_REJECTED` for a refused token; `BACKEND_LOGIN_FAILED` keeps its name and now covers the other failures of a push. `BackendStatus` keeps its shape: `email` and `name` are the hints of the push and `role` comes from livestream-backend. A refused refresh sets `error` to a text that sends the operator to the admin page. Regenerate the consumer types.
