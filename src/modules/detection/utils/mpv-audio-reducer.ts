@@ -5,6 +5,7 @@ import {
   ASTATS_RMS_KEY,
   ASTATS_SILENCE,
   AUDIO_FLOOR_DB,
+  CLIPPING_SAMPLES,
   MPV_AUDIO_UNAVAILABLE_MS,
   MPV_AUDIO_WINDOW_SAMPLES,
 } from '../constants/audio.constants';
@@ -75,7 +76,8 @@ export function reduceMpvAudio(
   const samples = [...window.samples, poll].slice(-MPV_AUDIO_WINDOW_SAMPLES);
   const reading = windowReading(samples);
   const full = samples.length === MPV_AUDIO_WINDOW_SAMPLES;
-  const state = isClipping(reading.peakDb, thresholds)
+  const loud = samples.filter(({ peakDb }) => isClipping(peakDb, thresholds)).length;
+  const state = loud >= CLIPPING_SAMPLES
     ? AudioState.CLIPPING
     : full && isBelowSilent(reading.meanDb, thresholds)
       ? AudioState.SILENT

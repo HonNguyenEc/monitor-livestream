@@ -37,16 +37,36 @@ describe('reduceFfmpegAudio', () => {
       [QUIET, QUIET, QUIET],
       [AudioState.OK, AudioState.SILENT, AudioState.SILENT],
     ],
-    ['clipping is immediate', [reading(-20, -0.4)], [AudioState.CLIPPING]],
+    ['a single loud sample keeps ok when there was no state', [reading(-20, -0.4)], [AudioState.OK]],
+    [
+      'two loud samples in a row are clipping',
+      [reading(-20, -0.4), reading(-20, -0.4)],
+      [AudioState.OK, AudioState.CLIPPING],
+    ],
+    [
+      'a quiet sample between loud ones restarts the count',
+      [reading(-20, -0.4), reading(-20, -12), reading(-20, -0.4)],
+      [AudioState.OK, AudioState.OK, AudioState.OK],
+    ],
+    [
+      'a first loud sample keeps silent',
+      [QUIET, QUIET, reading(-20, -0.4)],
+      [AudioState.OK, AudioState.SILENT, AudioState.SILENT],
+    ],
+    [
+      'a first loud sample after unknown is ok',
+      [NONE, reading(-20, -0.4)],
+      [AudioState.UNKNOWN, AudioState.OK],
+    ],
     [
       'clipping wins over a quiet mean',
-      [QUIET, reading(-80, -0.4)],
+      [reading(-80, -0.4), reading(-80, -0.4)],
       [AudioState.OK, AudioState.CLIPPING],
     ],
     [
       'the first quiet sample after clipping is ok, the second silent',
-      [reading(-20, -0.4), QUIET, QUIET],
-      [AudioState.CLIPPING, AudioState.OK, AudioState.SILENT],
+      [reading(-20, -0.4), reading(-20, -0.4), QUIET, QUIET],
+      [AudioState.OK, AudioState.CLIPPING, AudioState.OK, AudioState.SILENT],
     ],
     [
       'no audio is unknown and a later sample recovers',
@@ -66,7 +86,10 @@ describe('reduceFfmpegAudio', () => {
   });
 
   it('reads the thresholds it is given', () => {
-    const [audio] = feed([reading(-80, -70)], { silentMeanDb: -90, clippingPeakDb: -75 });
+    const audio = feed([reading(-80, -70), reading(-80, -70)], {
+      silentMeanDb: -90,
+      clippingPeakDb: -75,
+    })[1];
 
     expect(audio.state).toBe(AudioState.CLIPPING);
   });

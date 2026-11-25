@@ -13,6 +13,9 @@ export const MPV_AUDIO_UNAVAILABLE_MS = 10 * MS_PER_SECOND;
 /** Consecutive samples below the silent threshold that make an FFmpeg channel `silent`. */
 export const FFMPEG_SILENT_SAMPLES = 2;
 
+/** Loud samples (peak at or above the clipping threshold) that make a channel `clipping`. */
+export const CLIPPING_SAMPLES = 2;
+
 export const ASTATS_RMS_KEY = 'lavfi.astats.Overall.RMS_level';
 export const ASTATS_PEAK_KEY = 'lavfi.astats.Overall.Peak_level';
 export const ASTATS_SILENCE = '-inf';
