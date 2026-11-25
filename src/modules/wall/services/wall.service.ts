@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import { CartPoller } from '../../cart';
 import { DetectionService } from '../../detection';
+import { DetectionStateStore, liveAudio } from '../../detection-state';
 import { LayoutService } from '../../layout';
 import { ChannelDirectory } from '../../shops';
 import { WallRefreshResponseDto } from '../dtos/wall-refresh-response.dto';
@@ -14,6 +15,7 @@ export class WallService {
     private readonly layoutService: LayoutService,
     private readonly detection: DetectionService,
     private readonly cart: CartPoller,
+    private readonly detectionState: DetectionStateStore,
   ) {}
 
   /** Reads only: lists live channels, each with the URL its job last resolved, never a new resolve. */
@@ -32,7 +34,7 @@ export class WallService {
             url: this.detection.streamUrl(tile.key),
             cart_state: cart?.state ?? null,
             pinned_item_name: cart?.pinned_item_name ?? null,
-            audio_state: null,
+            audio_state: liveAudio(this.detectionState.get(tile.key))?.state ?? null,
           };
         }),
     };

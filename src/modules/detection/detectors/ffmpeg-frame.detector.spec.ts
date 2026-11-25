@@ -1,13 +1,28 @@
+import { LayoutSettingsStore } from '../../settings';
+import type { AudioReading } from '../utils/audio-level';
 import { PLAYING_CHECK_MS } from '../constants/detection.constants';
 import { FfmpegFrameGrabber, GrabOutcome } from './ffmpeg-frame-grabber';
 import { FfmpegFrameDetector } from './ffmpeg-frame.detector';
 import { DetectorEnd, DetectorReport, DetectorRun } from './frame-detector.interface';
 
 describe('FfmpegFrameDetector', () => {
-  const grab = jest.fn<Promise<GrabOutcome>, [string, string, AbortSignal]>();
+  const grab = jest.fn<
+    Promise<GrabOutcome>,
+    [string, string, AbortSignal, ((reading: AudioReading | null) => void)?]
+  >();
+  const settings = {
+    get: () => Promise.resolve({ audio_silent_mean_db: -60, audio_clipping_peak_db: -1 }),
+  };
   const available = jest.fn<Promise<boolean>, []>();
-  const detector = new FfmpegFrameDetector({ grab, available } as unknown as FfmpegFrameGrabber);
-  const report: jest.Mocked<DetectorReport> = { checking: jest.fn(), frame: jest.fn() };
+  const detector = new FfmpegFrameDetector(
+    { grab, available } as unknown as FfmpegFrameGrabber,
+    settings as unknown as LayoutSettingsStore,
+  );
+  const report: jest.Mocked<DetectorReport> = {
+    checking: jest.fn(),
+    frame: jest.fn(),
+    audio: jest.fn(),
+  };
   const run = (signal: AbortSignal = new AbortController().signal): Promise<DetectorEnd> =>
     detector.run({
       url: 'https://cdn.example/live.flv',
@@ -21,6 +36,7 @@ describe('FfmpegFrameDetector', () => {
     grab.mockReset();
     report.checking.mockClear();
     report.frame.mockClear();
+    report.audio.mockClear();
   });
   afterEach(() => jest.useRealTimers());
 
@@ -76,5 +92,34 @@ describe('FfmpegFrameDetector', () => {
 
     expect(await ended).toBe(DetectorEnd.STOPPED);
     expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('reports the level of each grab after its frame; silent needs two quiet samples in a row', async () => {
+    const readings: (AudioReading | null)[] = [
+      { meanDb: -80, peakDb: -70 },
+      { meanDb: -80, peakDb: -70 },
+      null,
+    ];
+    grab.mockImplementation(async (_url, _path, _signal, onAudio) => {
+      onAudio?.(readings.shift() ?? null);
+      return GrabOutcome.FRAME;
+    });
+    const own = new AbortController();
+    const ended = run(own.signal);
+
+    await jest.advanceTimersByTimeAsync(0);
+    await jest.advanceTimersByTimeAsync(PLAYING_CHECK_MS);
+    await jest.advanceTimersByTimeAsync(PLAYING_CHECK_MS);
+
+    expect(report.audio.mock.calls.map(([audio]) => [audio.state, audio.mean_db])).toEqual([
+      ['ok', -80],
+      ['silent', -80],
+      ['unknown', null],
+    ]);
+    expect(report.frame.mock.invocationCallOrder[0]).toBeLessThan(
+      report.audio.mock.invocationCallOrder[0],
+    );
+    own.abort();
+    await ended;
   });
 });

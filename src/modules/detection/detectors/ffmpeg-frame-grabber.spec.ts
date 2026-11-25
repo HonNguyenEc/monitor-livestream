@@ -18,10 +18,10 @@ describe('FfmpegFrameGrabber', () => {
   let destination: string;
   let run: jest.SpyInstance<Promise<RunResult>, Parameters<typeof hiddenProcess.runHidden>>;
 
-  /** Stands in for ffmpeg: writes `content` to the output argument, the last one. */
+  /** Stands in for ffmpeg: writes `content` to the frame output, the argument after `-frames:v 1`. */
   const ffmpegWrites = (content: string, result: RunResult = OK): void => {
     run.mockImplementation(async (_file, args) => {
-      await writeFile(args[args.length - 1], content);
+      await writeFile(args[args.indexOf('-frames:v') + 2], content);
       return result;
     });
   };
@@ -55,8 +55,46 @@ describe('FfmpegFrameGrabber', () => {
     const [, args, options] = run.mock.calls[0];
     expect(args).toEqual(expect.arrayContaining(['-frames:v', '1', '-i', 'https://cdn/x.flv']));
     expect(args).toContain('-rw_timeout');
-    expect(args[args.length - 1]).not.toBe(destination);
+    expect(args).not.toContain(destination);
     expect(options.timeoutMs).toBe(20_000);
+  });
+
+  it('measures the first 3 s of sound in the same invocation, keeping the audio output', async () => {
+    ffmpegWrites('JPEG');
+
+    await grabber.grab('https://cdn/x.flv', destination, live());
+
+    const [, args] = run.mock.calls[0];
+    expect(args.slice(args.indexOf('-frames:v') + 3)).toEqual([
+      '-map',
+      '0:a?',
+      '-af',
+      'volumedetect',
+      '-t',
+      '3',
+      '-f',
+      'null',
+      '-',
+    ]);
+    expect(args).not.toContain('-vn');
+  });
+
+  it('hands the volumedetect reading of a finished grab to onAudio, null without audio', async () => {
+    const onAudio = jest.fn();
+    ffmpegWrites('JPEG', {
+      ...OK,
+      stderr: [
+        '[Parsed_volumedetect_0 @ 0x1] mean_volume: -41.5 dB',
+        '[Parsed_volumedetect_0 @ 0x1] max_volume: -38.4 dB',
+      ].join('\n'),
+    });
+    await grabber.grab('u', destination, live(), onAudio);
+    ffmpegWrites('JPEG');
+    await grabber.grab('u', destination, live(), onAudio);
+    ffmpegWrites('JPEG', { ...OK, exitCode: 1 });
+    await grabber.grab('u', destination, live(), onAudio);
+
+    expect(onAudio.mock.calls).toEqual([[{ meanDb: -41.5, peakDb: -38.4 }], [null]]);
   });
 
   it('keeps the previous frame when ffmpeg fails or writes nothing', async () => {

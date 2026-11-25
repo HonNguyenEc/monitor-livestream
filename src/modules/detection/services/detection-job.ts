@@ -8,7 +8,7 @@ import { ReasonCode } from '../../../common/enums/reason-code.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { safeErrorMessage } from '../../../common/utils/safe-error-message';
 import { retryDelayMs } from '../../../common/utils/retry-delay';
-import { DetectionSnapshot, isJobRunning } from '../../detection-state';
+import { DetectionSnapshot, isJobRunning, liveAudio } from '../../detection-state';
 import { Channel, isCookieStoreUnreadable } from '../../shops';
 import {
   COOKIE_PARK_AFTER_MISSES,
@@ -77,6 +77,7 @@ export class DetectionJob {
         hasImage ? { framePath: this.ctx.framePathOf(this.key), frameAtMs: Date.now() } : {},
       );
     },
+    audio: (audio) => this.write({ audio }),
   };
 
   constructor(
@@ -340,7 +341,10 @@ export class DetectionJob {
 
   private write(changes: Partial<DetectionSnapshot>): void {
     if (this.signal.aborted) return;
-    this.syncCart(this.ctx.store.update(this.key, changes));
+    const next = this.ctx.store.update(this.key, changes);
+    this.syncCart(
+      next.audio && !liveAudio(next) ? this.ctx.store.update(this.key, { audio: null }) : next,
+    );
   }
 
   /** The cart is read while the job sees the live and holds the session id that resolved it. */

@@ -53,6 +53,7 @@ describe('MpvFrameDetector', () => {
   let screenshot: jest.Mock<Promise<boolean>, [string]>;
   let ipc: {
     connect: jest.Mock;
+    audioMetadata: jest.Mock;
     framesShown: jest.Mock;
     screenshotToFile: jest.Mock;
     close: jest.Mock;
@@ -74,6 +75,7 @@ describe('MpvFrameDetector', () => {
     screenshot = jest.fn().mockResolvedValue(true);
     ipc = {
       connect: jest.fn().mockResolvedValue(undefined),
+      audioMetadata: jest.fn().mockResolvedValue(null),
       framesShown: frames,
       screenshotToFile: screenshot,
       close: jest.fn(),
@@ -84,7 +86,7 @@ describe('MpvFrameDetector', () => {
     playerGet = jest.fn().mockResolvedValue(PLAYER);
     settings = { get: jest.fn().mockResolvedValue({ show_mpv: false }) };
     clusterWindow = { videoWid: jest.fn().mockResolvedValue(4242) };
-    report = { checking: jest.fn(), frame: jest.fn() };
+    report = { checking: jest.fn(), frame: jest.fn(), audio: jest.fn() };
     detector = new MpvFrameDetector(
       { get: playerGet, forget } as unknown as MpvPlayerProvider,
       { launch, kill } as unknown as ChildProcessRegistry,
@@ -518,5 +520,93 @@ describe('MpvFrameDetector', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('ENOSPC'));
     expect(report.frame).toHaveBeenCalledWith(false);
     warn.mockRestore();
+  });
+
+  describe('audio level', () => {
+    const THRESHOLDS = { show_mpv: false, audio_silent_mean_db: -60, audio_clipping_peak_db: -1 };
+    const levels = (rms: string, peak: string): Record<string, string> => ({
+      'lavfi.astats.Overall.RMS_level': rms,
+      'lavfi.astats.Overall.Peak_level': peak,
+    });
+
+    beforeEach(() => {
+      settings.get.mockResolvedValue(THRESHOLDS);
+      frames.mockResolvedValue(10);
+    });
+
+    it('polls every 2 s and reports the window of the playing player', async () => {
+      ipc.audioMetadata.mockResolvedValue(levels('-41.5', '-38.5'));
+      const ended = run();
+      await tick(1_999);
+      expect(ipc.audioMetadata).not.toHaveBeenCalled();
+
+      await tick(1);
+      await tick(2_000);
+
+      expect(ipc.audioMetadata).toHaveBeenCalledTimes(2);
+      expect(report.audio).toHaveBeenLastCalledWith(
+        expect.objectContaining({ state: 'ok', mean_db: -41.5, peak_db: -38.5 }),
+      );
+      controller.abort();
+      await ended;
+    });
+
+    it('is silent only after the full 10 s window, and a new threshold applies at once', async () => {
+      ipc.audioMetadata.mockResolvedValue(levels('-inf', '-inf'));
+      const ended = run();
+      await tick(8_000);
+      expect(report.audio).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'ok' }));
+
+      await tick(2_000);
+      expect(report.audio).toHaveBeenLastCalledWith(
+        expect.objectContaining({ state: 'silent', mean_db: -120 }),
+      );
+
+      settings.get.mockResolvedValue({ ...THRESHOLDS, audio_silent_mean_db: -120 });
+      await tick(2_000);
+      expect(report.audio).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'ok' }));
+      controller.abort();
+      await ended;
+    });
+
+    it('is unknown once property unavailable has lasted 10 s, and says nothing before', async () => {
+      const ended = run();
+      await tick(8_000);
+      expect(report.audio).not.toHaveBeenCalled();
+
+      await tick(4_000);
+
+      expect(report.audio).toHaveBeenCalledWith(
+        expect.objectContaining({ state: 'unknown', mean_db: null, peak_db: null }),
+      );
+      controller.abort();
+      await ended;
+    });
+
+    it('skips a poll that fails and never counts it as lost frames', async () => {
+      ipc.audioMetadata.mockRejectedValue(new Error('mpv did not answer'));
+      const ended = run();
+
+      await tick(PLAYING_CHECK_MS - 1);
+
+      expect(report.audio).not.toHaveBeenCalled();
+      expect(report.frame).toHaveBeenCalled();
+      controller.abort();
+      expect(await ended).toBe(DetectorEnd.STOPPED);
+    });
+
+    it('stops polling with the player and leaves no timer behind', async () => {
+      ipc.audioMetadata.mockResolvedValue(levels('-41.5', '-38.5'));
+      const ended = run();
+      await tick(2_000);
+
+      child.exit();
+      await ended;
+
+      const polls = ipc.audioMetadata.mock.calls.length;
+      await tick(10_000);
+      expect(ipc.audioMetadata).toHaveBeenCalledTimes(polls);
+      expect(jest.getTimerCount()).toBe(0);
+    });
   });
 });

@@ -8,6 +8,8 @@ import { PROCESS_SUCCESS_EXIT_CODE } from '../../../common/process/process.const
 import { safeError } from '../../../common/utils/safe-error';
 import { ToolLocator } from '../../processes';
 import { IMAGE_CHECK_MS } from '../constants/detection.constants';
+import type { AudioReading } from '../utils/audio-level';
+import { parseVolumedetect } from '../utils/volumedetect-parser';
 import { FFMPEG_LOG_CONTEXT, STDERR_LOG_CHARS, ffmpegFrameArgs } from './ffmpeg.constants';
 
 export enum GrabOutcome {
@@ -27,7 +29,13 @@ export class FfmpegFrameGrabber {
     return (await this.tools.find(ExternalTool.FFMPEG)) !== null;
   }
 
-  async grab(url: string, destination: string, signal: AbortSignal): Promise<GrabOutcome> {
+  /** `onAudio` gets the level of a finished grab; null when its stream has no audio. */
+  async grab(
+    url: string,
+    destination: string,
+    signal: AbortSignal,
+    onAudio?: (reading: AudioReading | null) => void,
+  ): Promise<GrabOutcome> {
     const binary = await this.tools.find(ExternalTool.FFMPEG);
     if (!binary) return GrabOutcome.TOOL_MISSING;
     let broken = false;
@@ -37,6 +45,9 @@ export class FfmpegFrameGrabber {
           timeoutMs: IMAGE_CHECK_MS,
           signal,
         });
+        if (run.exitCode === PROCESS_SUCCESS_EXIT_CODE && !signal.aborted) {
+          onAudio?.(parseVolumedetect(run.stderr));
+        }
         if (run.exitCode === PROCESS_SUCCESS_EXIT_CODE || signal.aborted) return !signal.aborted;
         broken = run.startError !== undefined;
         this.logFailure(run, broken);

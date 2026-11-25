@@ -13,6 +13,7 @@ import {
   MPV_IPC_SUCCESS,
   MPV_PIPE_PREFIX,
   LINE_SEPARATOR,
+  MPV_PROPERTY_AUDIO_METADATA,
   MPV_PROPERTY_FRAME_NUMBER,
   MPV_SCREENSHOT_FLAGS,
 } from '../constants/players.constants';
@@ -123,6 +124,12 @@ export class MpvIpcClient {
   async framesShown(): Promise<number> {
     const frames = await this.getProperty(MPV_PROPERTY_FRAME_NUMBER);
     return typeof frames === 'number' ? frames : 0;
+  }
+
+  /** The audio filter's metadata map; null while mpv reports it unavailable (no audio chain). */
+  async audioMetadata(): Promise<Record<string, unknown> | null> {
+    const data = await this.getProperty(MPV_PROPERTY_AUDIO_METADATA);
+    return typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : null;
   }
 
   /** Saves the current video frame; the destination folder must exist. */

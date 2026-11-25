@@ -24,6 +24,7 @@ import {
 } from '../../players';
 import { ChildProcessRegistry } from '../../processes';
 import { LayoutSettingsStore } from '../../settings';
+import { MPV_AUDIO_POLL_MS } from '../constants/audio.constants';
 import {
   FIRST_FRAME_POLL_MS,
   IMAGE_CHECK_MS,
@@ -32,7 +33,14 @@ import {
   PLAYING_CHECK_RETRIES,
   PLAYING_CHECK_RETRY_MS,
 } from '../constants/detection.constants';
-import { DetectorEnd, DetectorRun, FrameDetector } from './frame-detector.interface';
+import { thresholdsOf } from '../utils/audio-level';
+import { EMPTY_MPV_AUDIO, pollOf, MpvPoll, reduceMpvAudio } from '../utils/mpv-audio-reducer';
+import {
+  DetectorEnd,
+  DetectorReport,
+  DetectorRun,
+  FrameDetector,
+} from './frame-detector.interface';
 
 /** What one mpv launch lets the watch loop ask: frames shown so far, and a picture of the current one. */
 interface Session {
@@ -111,12 +119,21 @@ export class MpvFrameDetector implements FrameDetector {
     const exited = new AbortController();
     child.once('exit', () => exited.abort());
     child.once('error', () => exited.abort());
+    const audioStop = new AbortController();
+    let audioLoop: Promise<void> = Promise.resolve();
     try {
       const session = this.session(ipc, run.framePath, signal, exited.signal);
+      audioLoop = this.pollAudio(
+        ipc,
+        run.report,
+        AbortSignal.any([session.over, audioStop.signal]),
+      );
       const end = await this.watch(run, session);
       this.explain(channel.key, end, child, session.lastError());
       return end;
     } finally {
+      audioStop.abort();
+      await audioLoop;
       ipc.close();
       if (child.exitCode === null && child.signalCode === null && child.pid !== undefined) {
         await this.processes.kill(child.pid);
@@ -166,6 +183,36 @@ export class MpvFrameDetector implements FrameDetector {
       snapshot: () =>
         ask(() => replaceFileWith(framePath, (temp) => ipc.screenshotToFile(temp)), false),
     };
+  }
+
+  /** Reads the sound level every 2 s until `signal` aborts; a failed read is skipped and never touches the frame checks. */
+  private async pollAudio(
+    ipc: MpvIpcClient,
+    report: DetectorReport,
+    signal: AbortSignal,
+  ): Promise<void> {
+    let window = EMPTY_MPV_AUDIO;
+    while (await abortableSleep(MPV_AUDIO_POLL_MS, signal)) {
+      const poll = await this.audioPoll(ipc, signal);
+      if (!poll || signal.aborted) continue;
+      const step = reduceMpvAudio(
+        window,
+        poll,
+        thresholdsOf(await this.settings.get()),
+        Date.now(),
+      );
+      window = step.window;
+      if (step.audio) report.audio(step.audio);
+    }
+  }
+
+  private async audioPoll(ipc: MpvIpcClient, signal: AbortSignal): Promise<MpvPoll | undefined> {
+    try {
+      await raceAbort(ipc.connect(), signal);
+      return pollOf(await raceAbort(ipc.audioMetadata(), signal));
+    } catch {
+      return undefined;
+    }
   }
 
   private async watch(

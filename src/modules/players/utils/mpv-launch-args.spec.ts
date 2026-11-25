@@ -20,6 +20,7 @@ describe('mpvLaunchArgs', () => {
       '--vo=null',
       '--ao=null',
       '--media-controls=no',
+      '--af=@lvl:lavfi=[astats=metadata=1:reset=100]',
       '--input-ipc-server=\\\\.\\pipe\\live-qc-abcd1234-k',
       '--keep-open=no',
       '--title=Livestream Shop',
@@ -43,6 +44,7 @@ describe('mpvLaunchArgs', () => {
     expect(args).toContain('--force-window=yes');
     expect(args).not.toContain('--vo=null');
     expect(args).not.toContain('--ao=null');
+    expect(args).toContain('--af=@lvl:lavfi=[astats=metadata=1:reset=100]');
   });
 
   it('a visible mpv with a tile draws into it instead of opening its own window', () => {

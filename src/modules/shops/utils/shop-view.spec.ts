@@ -1,3 +1,4 @@
+import { AudioState } from '../../../common/enums/audio-state.enum';
 import { CartState } from '../../../common/enums/cart-state.enum';
 import { LiveKind } from '../../../common/enums/live-kind.enum';
 import { JobState } from '../../../common/enums/job-state.enum';
@@ -69,6 +70,7 @@ describe('toShopRow', () => {
         framePath: 'C:\\frames\\a.jpg',
         frameAtMs: 1234,
         title: 'POSY LIVE_23.11_AI',
+        audio: null,
       },
       { kind: LiveKind.AI, by: 'brand-live-date-ai' },
     );
@@ -87,6 +89,15 @@ describe('toShopRow', () => {
       cart: null,
       audio: null,
     });
+  });
+
+  it('shows the audio only while the job runs and sees the live', () => {
+    const audio = { state: AudioState.CLIPPING, mean_db: -3, peak_db: -0.4, checked_at: 'now' };
+    const live = { ...IDLE_DETECTION, jobState: JobState.PLAYING, status: LiveStatus.LIVE, audio };
+
+    expect(toShopRow(SHOP, {}, live, NO_KIND).audio).toEqual(audio);
+    expect(toShopRow(SHOP, {}, { ...live, status: LiveStatus.OFFLINE }, NO_KIND).audio).toBeNull();
+    expect(toShopRow(SHOP, {}, { ...live, jobState: JobState.STOPPED }, NO_KIND).audio).toBeNull();
   });
 
   it('has no frame url while the frame time is unknown', () => {

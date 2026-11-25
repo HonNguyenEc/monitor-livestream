@@ -1,3 +1,4 @@
+import { AudioState } from '../../../common/enums/audio-state.enum';
 import { ErrorCode } from '../../../common/constants/error-codes.constants';
 import { JobState } from '../../../common/enums/job-state.enum';
 import { LiveStatus } from '../../../common/enums/live-status.enum';
@@ -593,6 +594,44 @@ describe('DetectionJob', () => {
       await advance(0);
 
       expect(job.streamUrl).toBe(STREAM);
+    });
+  });
+
+  describe('audio', () => {
+    const audio = { state: AudioState.OK, mean_db: -30, peak_db: -10, checked_at: 'now' };
+
+    it('keeps the audio while live and drops it when the channel is not live any more', async () => {
+      const { job, store, resolve, detect } = begin();
+      resolve.mockResolvedValueOnce(resolved([STREAM], 'ok', 'T')).mockResolvedValue(NOT_LIVE);
+      detect.mockImplementation(async ({ report }) => {
+        report.frame();
+        report.audio(audio);
+        return DetectorEnd.LOST_FRAMES;
+      });
+
+      job.start();
+      await advance(0);
+      expect(store.get(tiktok.key).audio).toEqual(audio);
+
+      await advance(60 * SECOND);
+      expect(store.get(tiktok.key).status).not.toBe(LiveStatus.LIVE);
+      expect(store.get(tiktok.key).audio).toBeNull();
+    });
+
+    it('drops an audio that arrives before the first frame made the channel live', async () => {
+      const { job, store, resolve, detect } = begin();
+      resolve.mockResolvedValue(resolved([STREAM], 'ok', 'T'));
+      detect.mockImplementation(async ({ report, signal }) => {
+        report.checking();
+        report.audio(audio);
+        await new Promise((done) => signal.addEventListener('abort', done));
+        return DetectorEnd.STOPPED;
+      });
+
+      job.start();
+      await advance(0);
+
+      expect(store.get(tiktok.key).audio).toBeNull();
     });
   });
 });

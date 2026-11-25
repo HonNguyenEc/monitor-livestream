@@ -3,7 +3,7 @@ import { LiveKindVerdict } from '../../../common/live-kind/live-kind';
 import { Platform } from '../../../common/enums/platform.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { LiveCart } from '../../cart';
-import { DetectionSnapshot } from '../../detection-state';
+import { DetectionSnapshot, liveAudio } from '../../detection-state';
 import { ScheduleDto } from '../dtos/schedule.dto';
 import { SessionInfoDto } from '../dtos/session-info.dto';
 import { ShopConfigDto } from '../dtos/shop-config.dto';
@@ -41,7 +41,7 @@ export function toShopRow(
     live_kind: kind.kind,
     live_kind_by: kind.by,
     cart,
-    audio: null,
+    audio: liveAudio(detection),
   };
 }
 

@@ -1,4 +1,8 @@
 import { CartPoller } from '../../cart';
+import { AudioState } from '../../../common/enums/audio-state.enum';
+import { JobState } from '../../../common/enums/job-state.enum';
+import { LiveStatus } from '../../../common/enums/live-status.enum';
+import { DetectionStateStore } from '../../detection-state';
 import { CartState } from '../../../common/enums/cart-state.enum';
 import { DetectionService } from '../../detection';
 import { LayoutService } from '../../layout';
@@ -36,7 +40,17 @@ describe('WallService.wall', () => {
       get: (key: string) =>
         key === 'a' ? { state: CartState.MISSING_ITEMS, pinned_item_name: 'Serum' } : null,
     } as unknown as CartPoller;
-    const service = new WallService({} as ChannelDirectory, layout, detection, cart);
+    const states = new DetectionStateStore();
+    states.update('a', {
+      jobState: JobState.PLAYING,
+      status: LiveStatus.LIVE,
+      audio: { state: AudioState.SILENT, mean_db: -80, peak_db: -70, checked_at: 'now' },
+    });
+    states.update('c', {
+      jobState: JobState.STOPPED,
+      audio: { state: AudioState.CLIPPING, mean_db: -3, peak_db: 0, checked_at: 'now' },
+    });
+    const service = new WallService({} as ChannelDirectory, layout, detection, cart, states);
 
     const { tiles } = await service.wall();
 
@@ -44,6 +58,7 @@ describe('WallService.wall', () => {
       ['a', true, 'url-a'],
       ['c', false, 'url-c'],
     ]);
+    expect(tiles.map((t) => t.audio_state)).toEqual([AudioState.SILENT, null]);
     expect(tiles.map((t) => [t.cart_state, t.pinned_item_name])).toEqual([
       [CartState.MISSING_ITEMS, 'Serum'],
       [null, null],
