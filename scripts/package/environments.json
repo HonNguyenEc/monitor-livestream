@@ -1,6 +1,6 @@
 {
   "dev": {
-    "ALLOWED_ORIGINS": "http://localhost:3004",
+    "ALLOWED_ORIGINS": "https://admin-auto-live-dev.ecentric.vn,http://localhost:3004",
     "AUTO_LIVES_BACKEND_URL": "https://auto-live-backend-dev.ecentric.vn"
   },
   "uat": null,
