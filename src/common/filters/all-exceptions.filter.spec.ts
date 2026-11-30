@@ -1,4 +1,10 @@
-import { ArgumentsHost, BadRequestException, HttpStatus, NotFoundException } from '@nestjs/common';
+import {
+  ArgumentsHost,
+  BadRequestException,
+  HttpStatus,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 
 import { ErrorCode } from '../constants/error-codes.constants';
 import { DomainException } from '../exceptions/domain.exception';
@@ -44,12 +50,14 @@ describe('AllExceptionsFilter', () => {
     NO_PLATFORM_SELECTED: HttpStatus.BAD_REQUEST,
     BACKEND_NOT_CONNECTED: HttpStatus.BAD_REQUEST,
     BACKEND_LOGIN_FAILED: HttpStatus.BAD_REQUEST,
+    BACKEND_SESSION_REJECTED: HttpStatus.BAD_REQUEST,
     STREAM_UNAVAILABLE: HttpStatus.BAD_GATEWAY,
     SHOPS_FILE_UNREADABLE: HttpStatus.INTERNAL_SERVER_ERROR,
     COOKIES_FILE_UNREADABLE: HttpStatus.INTERNAL_SERVER_ERROR,
     LAYOUT_FILE_UNREADABLE: HttpStatus.INTERNAL_SERVER_ERROR,
     HOST_NOT_ALLOWED: HttpStatus.FORBIDDEN,
     ORIGIN_NOT_ALLOWED: HttpStatus.FORBIDDEN,
+    UNAUTHORIZED: HttpStatus.UNAUTHORIZED,
     BAD_REQUEST: HttpStatus.BAD_REQUEST,
   };
 
@@ -67,6 +75,20 @@ describe('AllExceptionsFilter', () => {
     const { body } = capture(new BadRequestException(['a is empty', 'b is not a number']));
 
     expect(body).toMatchObject({ detail: 'a is empty, b is not a number' });
+  });
+
+  it('logs an expected 5xx domain error as one warning line, and an unexpected error with its stack', () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    capture(new DomainException(ErrorCode.STREAM_UNAVAILABLE, 'x'));
+    capture(new Error('boom'));
+
+    expect(warn).toHaveBeenCalledWith('GET /x: STREAM_UNAVAILABLE');
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith('GET /x failed', expect.stringContaining('boom'));
+    warn.mockRestore();
+    error.mockRestore();
   });
 
   it('hides internals of unexpected errors', () => {

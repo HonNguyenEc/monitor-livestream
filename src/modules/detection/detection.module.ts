@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { BackendModule } from '../backend';
+import { ClusterWindowModule } from '../cluster-window';
 import { DetectionStateModule } from '../detection-state';
 import { PlayersModule } from '../players';
 import { ProcessesModule } from '../processes';
@@ -25,6 +26,7 @@ import { StreamRefresher } from './services/stream-refresher';
     ResolversModule,
     ProcessesModule,
     PlayersModule,
+    ClusterWindowModule,
   ],
   controllers: [DetectionController],
   providers: [

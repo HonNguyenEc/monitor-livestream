@@ -50,3 +50,12 @@ export const fakeMpvIpcFactory = rejectProcess;
 
 /** No mpv is installed, whatever the developer machine has. */
 export const fakeMpvPlayerProvider = { get: () => Promise.resolve(null), forget: () => undefined };
+
+/** No desktop window: a shown mpv gets no tile and opens its own window. */
+export const fakeClusterWindow = {
+  join: () => undefined,
+  leave: () => undefined,
+  videoWid: () => Promise.resolve(null),
+  clientSize: () => null,
+  onModuleDestroy: () => undefined,
+};

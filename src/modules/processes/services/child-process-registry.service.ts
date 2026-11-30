@@ -1,4 +1,4 @@
-import { ChildProcess } from 'node:child_process';
+import { ChildProcess, StdioOptions } from 'node:child_process';
 import { rename } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
@@ -58,8 +58,8 @@ export class ChildProcessRegistry implements OnModuleDestroy {
   }
 
   /** Starts a hidden child and tracks it until it exits; a child that cannot start is returned untracked. */
-  launch(file: string, args: string[]): ChildProcess {
-    const child = spawnHidden(file, args);
+  launch(file: string, args: string[], stdio?: StdioOptions): ChildProcess {
+    const child = spawnHidden(file, args, stdio);
     const { pid } = child;
     if (pid === undefined) return child;
     this.children.set(pid, { pid, image: basename(file).toLowerCase(), launchedAtMs: Date.now() });
@@ -93,13 +93,17 @@ export class ChildProcessRegistry implements OnModuleDestroy {
   }
 
   private async sweep(): Promise<void> {
-    const recorded = await this.readRecorded();
-    if (recorded === null) return;
-    const old = recorded.filter(({ pid }) => !this.children.has(pid));
+    // Read and carried under the lock, so a launch during the slow query keeps the old records in the file.
+    const old = await this.fileLock.run(async () => {
+      const recorded = await this.readRecorded();
+      if (recorded === null) return null;
+      this.carried = recorded.filter(({ pid }) => !this.children.has(pid));
+      return this.carried;
+    });
+    if (old === null) return;
     const running = await inspectProcesses(old.map(({ pid }) => pid));
     if (running === null) {
       this.logger.warn('Cannot list the processes; the children of an earlier run are left alone');
-      this.carried = old;
       return;
     }
     const ours = old.filter((record) => isSameProcess(record, running));

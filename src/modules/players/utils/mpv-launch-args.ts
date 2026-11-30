@@ -6,6 +6,7 @@ import {
   MPV_NO_MEDIA_CONTROLS_ARG,
   MPV_NO_VIDEO_ARGS,
   MPV_TITLE_ARG,
+  MPV_WID_ARG,
 } from '../constants/players.constants';
 import { MpvPlayer } from '../models/mpv-player.model';
 import { mpvInstanceArgs } from './mpv-instance-args';
@@ -17,6 +18,8 @@ export interface MpvLaunch {
   pipePath: string;
   /** No window at all: the stream is decoded and its frames counted, nothing is shown. */
   hidden: boolean;
+  /** A tile of the mpv window to draw into; without one a shown mpv opens its own window. */
+  wid?: number;
   title: string;
   url: string;
 }
@@ -31,6 +34,7 @@ export function mpvLaunchArgs({
   configDir,
   pipePath,
   hidden,
+  wid,
   title,
   url,
 }: MpvLaunch): string[] {
@@ -42,7 +46,9 @@ export function mpvLaunchArgs({
           ...(player.supportsMediaControlsFlag ? [MPV_NO_MEDIA_CONTROLS_ARG] : []),
         ]
       : [MPV_MUTE_ARG, MPV_FORCE_WINDOW_ARG]
-    : [MPV_FORCE_WINDOW_ARG];
+    : wid === undefined
+      ? [MPV_FORCE_WINDOW_ARG]
+      : [`${MPV_WID_ARG}${wid}`];
   return [
     ...mpvInstanceArgs(player.path, configDir),
     ...mode,

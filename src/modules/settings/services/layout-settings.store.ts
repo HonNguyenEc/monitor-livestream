@@ -16,16 +16,32 @@ import { cleanLayoutSettings } from '../utils/clean-layout-settings';
 export class LayoutSettingsStore {
   private readonly logger = new Logger(LayoutSettingsStore.name);
   private readonly writeLock = new AsyncLock();
+  private lastReadError: string | null = null;
 
   constructor(private readonly repository: LayoutSettingsRepository) {}
 
   /** Defaults for a missing or unreadable file, as the Python tool; the file is never written from this. */
   async get(): Promise<LayoutSettings> {
+    return (await this.read()) ?? { ...DEFAULT_LAYOUT_SETTINGS };
+  }
+
+  /** The stored settings (defaults for a missing file), or null while the file cannot be read. */
+  async read(): Promise<LayoutSettings | null> {
     try {
-      return cleanLayoutSettings({ ...DEFAULT_LAYOUT_SETTINGS, ...(await this.repository.load()) });
+      const settings = cleanLayoutSettings({
+        ...DEFAULT_LAYOUT_SETTINGS,
+        ...(await this.repository.load()),
+      });
+      this.lastReadError = null;
+      return settings;
     } catch (error) {
-      this.logger.warn(`Cannot read ${LAYOUT_FILE}, using defaults: ${fsErrorSummary(error)}`);
-      return { ...DEFAULT_LAYOUT_SETTINGS };
+      const summary = fsErrorSummary(error);
+      // The mpv window reads every second; one warning per distinct failure is enough.
+      if (summary !== this.lastReadError) {
+        this.logger.warn(`Cannot read ${LAYOUT_FILE}, using defaults: ${summary}`);
+      }
+      this.lastReadError = summary;
+      return null;
     }
   }
 

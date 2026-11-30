@@ -47,6 +47,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -70,6 +80,11 @@
         },
         "tags": [
           "shops"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       },
       "post": {
@@ -98,6 +113,16 @@
           },
           "400": {
             "description": "BAD_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
             "content": {
               "application/json": {
                 "schema": {
@@ -139,6 +164,11 @@
         },
         "tags": [
           "shops"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -162,6 +192,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ShopDetailDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
                 }
               }
             }
@@ -199,6 +239,11 @@
         },
         "tags": [
           "shops"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       },
       "put": {
@@ -236,6 +281,16 @@
           },
           "400": {
             "description": "BAD_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
             "content": {
               "application/json": {
                 "schema": {
@@ -287,6 +342,11 @@
         },
         "tags": [
           "shops"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       },
       "delete": {
@@ -304,6 +364,16 @@
         "responses": {
           "204": {
             "description": ""
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
           },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
@@ -348,6 +418,11 @@
         },
         "tags": [
           "shops"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -366,6 +441,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -379,19 +464,24 @@
         },
         "tags": [
           "backend"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
-    "/api/v1/backend/login": {
-      "post": {
-        "operationId": "BackendController_login",
+    "/api/v1/backend/session": {
+      "put": {
+        "operationId": "BackendController_putSession",
         "parameters": [],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/BackendLoginDto"
+                "$ref": "#/components/schemas/BackendSessionDto"
               }
             }
           }
@@ -408,7 +498,17 @@
             }
           },
           "400": {
-            "description": "BAD_REQUEST or BACKEND_LOGIN_FAILED",
+            "description": "BAD_REQUEST or BACKEND_SESSION_REJECTED or BACKEND_LOGIN_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
             "content": {
               "application/json": {
                 "schema": {
@@ -430,12 +530,15 @@
         },
         "tags": [
           "backend"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
-      }
-    },
-    "/api/v1/backend/logout": {
-      "post": {
-        "operationId": "BackendController_logout",
+      },
+      "delete": {
+        "operationId": "BackendController_deleteSession",
         "parameters": [],
         "responses": {
           "200": {
@@ -448,6 +551,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -461,6 +574,11 @@
         },
         "tags": [
           "backend"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -489,6 +607,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -502,6 +630,11 @@
         },
         "tags": [
           "backend"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -525,6 +658,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DetectionStateDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
                 }
               }
             }
@@ -562,6 +705,11 @@
         },
         "tags": [
           "detection"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -589,6 +737,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -602,6 +760,11 @@
         },
         "tags": [
           "detection"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -626,6 +789,16 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
                 }
               }
             }
@@ -663,6 +836,11 @@
         },
         "tags": [
           "detection"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -681,6 +859,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -694,6 +882,11 @@
         },
         "tags": [
           "monitor"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -732,6 +925,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -745,6 +948,11 @@
         },
         "tags": [
           "monitor"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -763,6 +971,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -776,6 +994,11 @@
         },
         "tags": [
           "monitor"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -790,6 +1013,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LayoutSnapshotDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
                 }
               }
             }
@@ -817,6 +1050,11 @@
         },
         "tags": [
           "settings"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       },
       "put": {
@@ -853,6 +1091,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
             "content": {
@@ -876,6 +1124,11 @@
         },
         "tags": [
           "settings"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -890,6 +1143,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WallResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
                 }
               }
             }
@@ -917,6 +1180,11 @@
         },
         "tags": [
           "wall"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     },
@@ -940,6 +1208,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WallRefreshResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
                 }
               }
             }
@@ -987,6 +1265,11 @@
         },
         "tags": [
           "wall"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
         ]
       }
     }
@@ -1000,6 +1283,12 @@
   "tags": [],
   "servers": [],
   "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
     "schemas": {
       "HealthResponseDto": {
         "type": "object",
@@ -1043,6 +1332,13 @@
           "internal_error"
         ]
       },
+      "LiveKind": {
+        "type": "string",
+        "enum": [
+          "ai",
+          "human"
+        ]
+      },
       "ShopRowDto": {
         "type": "object",
         "properties": {
@@ -1051,6 +1347,14 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/ReasonCode"
+              }
+            ]
+          },
+          "live_kind": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LiveKind"
               }
             ]
           },
@@ -1118,10 +1422,21 @@
           },
           "cookie_set": {
             "type": "boolean"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true,
+            "description": "Title of the live the running job last resolved; null without one, and cleared when the job finds the channel not live."
+          },
+          "live_kind_by": {
+            "type": "string",
+            "nullable": true,
+            "description": "What decided `live_kind`: `schedule`, the id of the AI title rule, or `title` when no rule matched."
           }
         },
         "required": [
           "reason_code",
+          "live_kind",
           "key",
           "platform",
           "label",
@@ -1133,7 +1448,9 @@
           "checked_at",
           "live_since",
           "frame_url",
-          "cookie_set"
+          "cookie_set",
+          "title",
+          "live_kind_by"
         ]
       },
       "ShopListResponseDto": {
@@ -1160,14 +1477,15 @@
           "NO_PLATFORM_SELECTED",
           "BACKEND_NOT_CONNECTED",
           "BACKEND_LOGIN_FAILED",
+          "BACKEND_SESSION_REJECTED",
           "STREAM_UNAVAILABLE",
           "SHOPS_FILE_UNREADABLE",
           "COOKIES_FILE_UNREADABLE",
           "LAYOUT_FILE_UNREADABLE",
           "HOST_NOT_ALLOWED",
           "ORIGIN_NOT_ALLOWED",
-          "BAD_REQUEST",
           "UNAUTHORIZED",
+          "BAD_REQUEST",
           "PAYMENT_REQUIRED",
           "FORBIDDEN",
           "NOT_FOUND",
@@ -1384,6 +1702,14 @@
               }
             ]
           },
+          "live_kind": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LiveKind"
+              }
+            ]
+          },
           "key": {
             "type": "string"
           },
@@ -1449,6 +1775,16 @@
           "cookie_set": {
             "type": "boolean"
           },
+          "title": {
+            "type": "string",
+            "nullable": true,
+            "description": "Title of the live the running job last resolved; null without one, and cleared when the job finds the channel not live."
+          },
+          "live_kind_by": {
+            "type": "string",
+            "nullable": true,
+            "description": "What decided `live_kind`: `schedule`, the id of the AI title rule, or `title` when no rule matched."
+          },
           "config": {
             "nullable": true,
             "type": "object",
@@ -1480,6 +1816,7 @@
         },
         "required": [
           "reason_code",
+          "live_kind",
           "key",
           "platform",
           "label",
@@ -1492,6 +1829,8 @@
           "live_since",
           "frame_url",
           "cookie_set",
+          "title",
+          "live_kind_by",
           "config",
           "session",
           "schedules",
@@ -1582,7 +1921,7 @@
           },
           "email": {
             "type": "string",
-            "description": "Masked login email, e.g. `ad•••@example.com`; empty while disconnected."
+            "description": "Masked email hint of the session push, e.g. `ad•••@example.com`; empty while disconnected or when none was sent."
           },
           "name": {
             "type": "string"
@@ -1621,20 +1960,30 @@
           "api_calls_5m"
         ]
       },
-      "BackendLoginDto": {
+      "BackendSessionDto": {
         "type": "object",
         "properties": {
+          "access_token": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "refresh_token": {
+            "type": "string",
+            "maxLength": 4096
+          },
           "email": {
             "type": "string",
-            "format": "email"
+            "description": "Display hint only: livestream-backend has no endpoint that returns the email.",
+            "maxLength": 256
           },
-          "password": {
-            "type": "string"
+          "name": {
+            "type": "string",
+            "maxLength": 256
           }
         },
         "required": [
-          "email",
-          "password"
+          "access_token",
+          "refresh_token"
         ]
       },
       "DetectionStateDto": {
@@ -1837,6 +2186,14 @@
       "LayoutTileDto": {
         "type": "object",
         "properties": {
+          "live_kind": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LiveKind"
+              }
+            ]
+          },
           "key": {
             "type": "string"
           },
@@ -1848,14 +2205,27 @@
           },
           "visible": {
             "type": "boolean",
-            "description": "False when the tile does not fit in rows × columns; the service reports every tile visible."
+            "description": "False when the tile does not fit in rows × columns."
+          },
+          "title": {
+            "type": "string",
+            "nullable": true,
+            "description": "Title of the live the job last resolved; null without one, and cleared when the job finds the channel not live."
+          },
+          "live_kind_by": {
+            "type": "string",
+            "nullable": true,
+            "description": "What decided `live_kind`: `schedule`, the id of the AI title rule, or `title` when no rule matched."
           }
         },
         "required": [
+          "live_kind",
           "key",
           "label",
           "live",
-          "visible"
+          "visible",
+          "title",
+          "live_kind_by"
         ]
       },
       "LayoutSnapshotDto": {
@@ -1865,10 +2235,20 @@
             "$ref": "#/components/schemas/LayoutSettingsDto"
           },
           "screen": {
-            "$ref": "#/components/schemas/ScreenAreaDto"
+            "description": "The primary screen's work area (minus the taskbar) in physical pixels, read when the service starts.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ScreenAreaDto"
+              }
+            ]
           },
           "area": {
-            "$ref": "#/components/schemas/ScreenAreaDto"
+            "description": "The settings' x, y, width and height when width and height are set, otherwise the screen.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ScreenAreaDto"
+              }
+            ]
           },
           "aspects": {
             "type": "array",
@@ -1893,7 +2273,8 @@
             }
           },
           "rows": {
-            "type": "number"
+            "type": "number",
+            "description": "Grid size: a side set in the settings, or one computed from the tile count and the area."
           },
           "columns": {
             "type": "number"
@@ -2018,6 +2399,14 @@
       "WallTileDto": {
         "type": "object",
         "properties": {
+          "live_kind": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LiveKind"
+              }
+            ]
+          },
           "key": {
             "type": "string"
           },
@@ -2029,7 +2418,17 @@
           },
           "visible": {
             "type": "boolean",
-            "description": "False when the tile does not fit in rows × columns; the service reports every tile visible."
+            "description": "False when the tile does not fit in rows × columns."
+          },
+          "title": {
+            "type": "string",
+            "nullable": true,
+            "description": "Title of the live the job last resolved; null without one, and cleared when the job finds the channel not live."
+          },
+          "live_kind_by": {
+            "type": "string",
+            "nullable": true,
+            "description": "What decided `live_kind`: `schedule`, the id of the AI title rule, or `title` when no rule matched."
           },
           "url": {
             "type": "string",
@@ -2038,10 +2437,13 @@
           }
         },
         "required": [
+          "live_kind",
           "key",
           "label",
           "live",
           "visible",
+          "title",
+          "live_kind_by",
           "url"
         ]
       },

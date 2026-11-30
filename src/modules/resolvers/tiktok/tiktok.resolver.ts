@@ -89,7 +89,7 @@ export class TikTokResolver implements PlatformResolver {
     const choice = selectTikTokStream(room);
     if (!choice) return failed(ResolveFailureCode.NO_PLAY_URL, TIKTOK_NO_STREAM_URL_MESSAGE);
     const title = textOf(room['title']);
-    return resolved(choice.urls, msgTikTokResolved(choice.quality, title));
+    return resolved(choice.urls, msgTikTokResolved(choice.quality, title), title);
   }
 
   private async fallBackToYtDlp(

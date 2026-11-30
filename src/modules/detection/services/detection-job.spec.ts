@@ -112,9 +112,9 @@ describe('DetectionJob', () => {
     expect(resolve).toHaveBeenCalledTimes(2);
   });
 
-  it('is live while the detector sees frames, with the frame recorded', async () => {
+  it('is live while the detector sees frames, with the frame and the title of the live recorded', async () => {
     const { job, store, resolve, detect } = begin();
-    resolve.mockResolvedValue(resolved([STREAM], 'ok'));
+    resolve.mockResolvedValue(resolved([STREAM], 'ok', 'POSY LIVE_23.11_AI'));
     detect.mockImplementation(async ({ report, signal }) => {
       report.checking();
       expect(store.get(tiktok.key)).toMatchObject({ jobState: JobState.CHECKING_IMAGE });
@@ -133,8 +133,48 @@ describe('DetectionJob', () => {
       framePath: FRAME_PATH,
       frameAtMs: expect.any(Number),
       liveSince: expect.any(String),
+      title: 'POSY LIVE_23.11_AI',
     });
     expect(detect.mock.calls[0][0]).toMatchObject({ url: STREAM, framePath: FRAME_PATH });
+  });
+
+  it('clears the title of a live that ended once an attempt finds the channel not live', async () => {
+    const { job, store, resolve, detect } = begin();
+    resolve
+      .mockResolvedValueOnce(resolved([STREAM], 'ok', 'POSY LIVE_23.11_AI'))
+      .mockResolvedValue(NOT_LIVE);
+    detect.mockImplementationOnce(async ({ report }) => {
+      report.frame();
+      return DetectorEnd.LOST_FRAMES;
+    });
+
+    job.start();
+    await advance(0);
+    expect(store.get(tiktok.key).title).toBe('POSY LIVE_23.11_AI');
+    await advance(3 * SECOND);
+
+    expect(store.get(tiktok.key).title).toBeNull();
+  });
+
+  it('keeps the title through an unknown miss and clears it on an offline one', async () => {
+    const { job, store, resolve, detect } = begin();
+    resolve
+      .mockResolvedValueOnce(resolved([STREAM], 'ok', 'POSY LIVE_23.11_AI'))
+      .mockResolvedValueOnce(failed(ResolveFailureCode.BACKEND_ERROR, 'x'))
+      .mockResolvedValue(NOT_LIVE);
+    detect.mockImplementationOnce(async ({ report }) => {
+      report.frame();
+      return DetectorEnd.LOST_FRAMES;
+    });
+
+    job.start();
+    await advance(3 * SECOND);
+    expect(store.get(tiktok.key)).toMatchObject({ title: 'POSY LIVE_23.11_AI' });
+    await advance(4 * SECOND);
+    expect(store.get(tiktok.key).title).toBe('POSY LIVE_23.11_AI');
+    await advance(15 * SECOND);
+
+    expect(store.get(tiktok.key).title).toBeNull();
   });
 
   it('lost frames record no verdict: the channel stays live and the job resolves again after 3 s', async () => {
@@ -431,7 +471,7 @@ describe('DetectionJob', () => {
       await advance(5 * SECOND);
       await job.finished;
 
-      expect(store.has(shopee.key)).toBe(false);
+      expect(store.keys()).not.toContain(shopee.key);
     });
   });
 
@@ -443,7 +483,7 @@ describe('DetectionJob', () => {
       job.start();
       await job.finished;
 
-      expect(store.has(tiktok.key)).toBe(false);
+      expect(store.keys()).not.toContain(tiktok.key);
       expect(resolve).not.toHaveBeenCalled();
     });
 
@@ -459,7 +499,7 @@ describe('DetectionJob', () => {
       await job.finished;
 
       expect(job.loginEnded()).toBe(true);
-      expect(store.has(backend.key)).toBe(false);
+      expect(store.keys()).not.toContain(backend.key);
       expect(resolve).toHaveBeenCalledTimes(1);
     });
 

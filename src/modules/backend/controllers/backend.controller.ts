@@ -1,9 +1,9 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Post, Put } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 
 import { ErrorCode } from '../../../common/constants/error-codes.constants';
 import { ApiDomainErrors } from '../../../common/decorators/api-domain-errors.decorator';
-import { BackendLoginDto } from '../dtos/backend-login.dto';
+import { BackendSessionDto } from '../dtos/backend-session.dto';
 import { BackendStatusDto } from '../dtos/backend-status.dto';
 import { BackendConnectionService } from '../services/backend-connection.service';
 
@@ -17,17 +17,15 @@ export class BackendController {
     return this.connection.status();
   }
 
-  @Post('login')
-  @HttpCode(HttpStatus.OK)
-  @ApiDomainErrors(ErrorCode.BACKEND_LOGIN_FAILED)
-  login(@Body() body: BackendLoginDto): Promise<BackendStatusDto> {
-    return this.connection.login(body);
+  @Put('session')
+  @ApiDomainErrors(ErrorCode.BACKEND_SESSION_REJECTED, ErrorCode.BACKEND_LOGIN_FAILED)
+  putSession(@Body() body: BackendSessionDto): Promise<BackendStatusDto> {
+    return this.connection.putSession(body);
   }
 
-  @Post('logout')
-  @HttpCode(HttpStatus.OK)
-  logout(): Promise<BackendStatusDto> {
-    return this.connection.logout();
+  @Delete('session')
+  deleteSession(): Promise<BackendStatusDto> {
+    return this.connection.deleteSession();
   }
 
   @Post('sync')

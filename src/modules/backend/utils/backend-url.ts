@@ -1,4 +1,10 @@
-import { BACKEND_API_PREFIX, TRAILING_SLASHES } from '../constants/backend.constants';
+import {
+  BACKEND_API_PREFIX,
+  HTTPS_PROTOCOL,
+  LOOPBACK_HOSTNAMES,
+  LOOPBACK_IPV4,
+  TRAILING_SLASHES,
+} from '../constants/backend.constants';
 import { HTTP_URL_PROTOCOLS } from '../../../common/constants/http.constants';
 
 /**
@@ -25,4 +31,14 @@ export function apiUrl(baseUrl: string, path: string, query: Record<string, stri
   const filled = Object.entries(query).filter(([, value]) => value !== '');
   const search = filled.length > 0 ? `?${new URLSearchParams(filled).toString()}` : '';
   return `${baseUrl}${BACKEND_API_PREFIX}${path}${search}`;
+}
+
+/** https, or http to this machine: the login sends the password, and later requests the tokens, in the clear over http. */
+export function isSecureBaseUrl(baseUrl: string): boolean {
+  const { protocol, hostname } = new URL(baseUrl);
+  return (
+    protocol === HTTPS_PROTOCOL ||
+    LOOPBACK_HOSTNAMES.includes(hostname) ||
+    LOOPBACK_IPV4.test(hostname)
+  );
 }

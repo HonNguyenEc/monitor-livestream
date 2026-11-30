@@ -19,3 +19,4 @@ dist/
 build/
 coverage/
 /runtime/
+access_token.json

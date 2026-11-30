@@ -1,4 +1,5 @@
 export { BackendModule } from './backend.module';
+export { BACKEND_TIMEOUT_MS, NO_HTTP_STATUS } from './constants/backend.constants';
 export { DEFAULT_SCHEDULE_PLATFORM } from './constants/backend-sync.constants';
 export { BackendAuthError } from './errors/backend-auth.error';
 export { BackendRequestError } from './errors/backend-request.error';

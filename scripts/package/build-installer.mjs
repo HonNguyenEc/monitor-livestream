@@ -1,24 +1,24 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 import {
+  APP_DATA_FOLDER,
+  BUNDLED_MPV_FOLDER,
+  DATA_FOLDER,
   EXE_DIR,
   EXE_NAME,
   INSTALLER_BASENAME,
   INSTALLER_DIR,
+  LICENSES_FOLDER,
   MANIFEST_FILE,
   ROOT,
+  SWAGGER_UI_FOLDER,
+  TOOLS_FOLDER,
   VERSION,
 } from './package.constants.mjs';
-
-const require = createRequire(import.meta.url);
-const { SWAGGER_UI_FOLDER } = require(join(ROOT, 'dist', 'openapi', 'openapi.constants.js'));
-const { APP_DATA_FOLDER, DATA_FOLDER } = require(
-  join(ROOT, 'dist', 'common', 'constants', 'app.constants.js'),
-);
+import { ENVIRONMENT, writeEnvironmentFile } from './environment.mjs';
 
 const ISS_PATH = join(ROOT, 'scripts', 'package', 'installer.iss');
 const INNO_FOLDER = 'Inno Setup 6';
@@ -55,7 +55,7 @@ function assertPublishable(fileName) {
   }
 }
 
-const baseName = `${INSTALLER_BASENAME}-${VERSION}`;
+const baseName = `${INSTALLER_BASENAME}-${VERSION}-${ENVIRONMENT}`;
 const fileName = `${baseName}.exe`;
 assertPublishable(fileName);
 
@@ -63,6 +63,7 @@ if (!existsSync(join(EXE_DIR, EXE_NAME))) {
   throw new Error(`${join(EXE_DIR, EXE_NAME)} is missing; run npm run package:exe first`);
 }
 
+writeEnvironmentFile(EXE_DIR);
 rmSync(INSTALLER_DIR, { recursive: true, force: true });
 mkdirSync(INSTALLER_DIR, { recursive: true });
 execFileSync(
@@ -77,6 +78,9 @@ execFileSync(
     `/DSwaggerUiFolder=${SWAGGER_UI_FOLDER}`,
     `/DAppDataFolder=${APP_DATA_FOLDER}`,
     `/DDataFolder=${DATA_FOLDER}`,
+    `/DMpvFolder=${BUNDLED_MPV_FOLDER}`,
+    `/DToolsFolder=${TOOLS_FOLDER}`,
+    `/DLicensesFolder=${LICENSES_FOLDER}`,
     ISS_PATH,
   ],
   { stdio: 'inherit' },
@@ -85,6 +89,7 @@ execFileSync(
 const installer = readFileSync(join(INSTALLER_DIR, fileName));
 const manifest = {
   version: VERSION,
+  environment: ENVIRONMENT,
   file_name: fileName,
   size_bytes: installer.length,
   sha256: createHash('sha256').update(installer).digest('hex'),

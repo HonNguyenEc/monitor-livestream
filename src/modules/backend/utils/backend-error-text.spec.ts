@@ -8,7 +8,7 @@ import { backendErrorText } from './backend-error-text';
 describe('backendErrorText', () => {
   it.each([
     ['no login', new BackendAuthError('x'), ErrorMessage.backendNotConnected],
-    ['a refused refresh token', new BackendAuthError('x', 401), ErrorMessage.backendLoginExpired],
+    ['a refused refresh token', new BackendAuthError('x', 401), ErrorMessage.backendSessionEnded],
     ['an unusable answer', new BackendAnswerError('x'), ErrorMessage.backendAnswerInvalid],
     ['no answer', new BackendRequestError('x', NO_HTTP_STATUS), ErrorMessage.backendNoAnswer],
     [

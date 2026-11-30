@@ -298,7 +298,7 @@ describe('BackendSyncService', () => {
       expect(store.brands).toEqual([]);
       expect(store.status).toEqual({
         syncedAt: null,
-        error: 'Phiên đăng nhập backend đã hết hạn, hãy đăng nhập lại.',
+        error: ErrorMessage.backendSessionEnded,
         brands: 0,
         schedules: 0,
       });

@@ -1,3 +1,7 @@
+import { win32 } from 'node:path';
+
+import { SYSTEM32 } from '../../../common/process/process.constants';
+
 export const BUNDLED_MPV_FOLDER = 'mpv';
 export const MPV_EXE = 'mpv.exe';
 export const MPVNET_EXE = 'mpvnet.exe';
@@ -14,7 +18,7 @@ export const PROGRAM_FILES_MPV_FOLDERS = ['MPV Player', 'mpv'];
 export const SCOOP_MPV_DIR = ['scoop', 'apps', 'mpv', 'current'];
 export const MPVNET_FALLBACK_DIR = ['Programs', 'mpv.net'];
 
-export const REG_EXE = 'reg';
+export const REG_EXE = win32.join(SYSTEM32, 'reg.exe');
 export const UNINSTALL_KEY = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall';
 // Same order as the Python tool: per-user installs win over machine-wide ones.
 export const REGISTRY_HIVES = ['HKCU', 'HKLM'];
@@ -52,6 +56,7 @@ export const MPV_MUTE_ARG = '--mute=yes';
 export const MPV_NO_MEDIA_CONTROLS_ARG = '--media-controls=no';
 export const MPV_IPC_SERVER_ARG = '--input-ipc-server=';
 export const MPV_FORCE_WINDOW_ARG = '--force-window=yes';
+export const MPV_WID_ARG = '--wid=';
 export const MPV_KEEP_OPEN_ARG = '--keep-open=no';
 export const MPV_TITLE_ARG = '--title=';
 export const MPV_VERSION_ARG = '--version';

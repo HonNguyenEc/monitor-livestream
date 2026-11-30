@@ -1,6 +1,8 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { Logger } from '@nestjs/common';
+
 import { ErrorCode } from '../../../common/constants/error-codes.constants';
 import { Detector } from '../../../common/enums/detector.enum';
 import { DEFAULT_LAYOUT_SETTINGS, LAYOUT_FILE } from '../constants/layout-settings.constants';
@@ -76,6 +78,16 @@ describe('LayoutSettingsStore', () => {
       code: ErrorCode.LAYOUT_FILE_UNREADABLE,
     });
     expect(await readFile(file, 'utf8')).toBe('{');
+  });
+
+  it('reads null from an unreadable file and warns once for the same failure', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    await writeFile(file, '{', 'utf8');
+
+    expect(await store.read()).toBeNull();
+    expect(await store.read()).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 
   it('treats a file that is not an object as unreadable', async () => {

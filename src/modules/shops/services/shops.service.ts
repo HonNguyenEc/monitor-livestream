@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { AsyncLock } from '../../../common/concurrency/async-lock';
 import { ErrorCode } from '../../../common/constants/error-codes.constants';
 import { ErrorMessage } from '../../../common/constants/error-messages.constants';
+import { LiveKindVerdict } from '../../../common/live-kind/live-kind';
 import { Platform } from '../../../common/enums/platform.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { DomainException } from '../../../common/exceptions/domain.exception';
@@ -18,7 +19,7 @@ import { BackendSyncStore } from '../../backend';
 import { DetectionControl, DetectionStateStore } from '../../detection-state';
 import { ShopRepository } from '../repositories/shop.repository';
 import { backendDetailParts } from '../utils/backend-shops';
-import { allShops } from '../utils/channel';
+import { allShops, toChannel } from '../utils/channel';
 import { inputFromCreate, inputFromUpdate, withUnknownFields } from '../utils/shop-input';
 import { shopKey } from '../utils/shop-identity';
 import { toShopDetail, toShopRow } from '../utils/shop-view';
@@ -49,7 +50,10 @@ export class ShopsService {
     ]);
     const shops = this.shopsOf(document);
     return {
-      items: shops.map((shop) => toShopRow(shop, cookies, this.detectionStore.get(shop.key))),
+      items: shops.map((shop) => {
+        const detection = this.detectionStore.get(shop.key);
+        return toShopRow(shop, cookies, detection, this.liveKind(shop, detection.title));
+      }),
     };
   }
 
@@ -64,7 +68,8 @@ export class ShopsService {
     }
     const backend =
       shop.source === ShopSource.BACKEND ? backendDetailParts(this.backendStore, shop) : undefined;
-    return toShopDetail(shop, cookies, this.detectionStore.get(shop.key), backend);
+    const detection = this.detectionStore.get(shop.key);
+    return toShopDetail(shop, cookies, detection, this.liveKind(shop, detection.title), backend);
   }
 
   async create(body: CreateShopDto): Promise<ShopDetailDto> {
@@ -93,7 +98,6 @@ export class ShopsService {
     return this.writeLock.run(async () => {
       const document = await this.shopRepository.load();
       const current = editableShop(this.shopsOf(document), key);
-      this.validator.rejectForeignFields(current.platform, body);
       const input = inputFromUpdate(current.platform, current.record, body);
       const shop = withUnknownFields(this.validator.clean(current.platform, input), current.record);
       if (verified) {
@@ -152,7 +156,14 @@ export class ShopsService {
     if (verified && previousUserId !== userId) {
       await this.shopCookies.forgetUnused(previousUserId, document.shops);
     }
-    return toShopDetail(saved, cookies, this.detectionStore.get(saved.key));
+    const detection = this.detectionStore.get(saved.key);
+    return toShopDetail(saved, cookies, detection, this.liveKind(saved, detection.title));
+  }
+
+  private liveKind(shop: StoredShop, title: string | null): LiveKindVerdict {
+    const brandId =
+      shop.source === ShopSource.BACKEND ? toChannel(shop).brandId : undefined;
+    return this.backendStore.liveKind(brandId, title);
   }
 
   /** Puts `shop` in place of `current`, or appends it, once its key is free. */

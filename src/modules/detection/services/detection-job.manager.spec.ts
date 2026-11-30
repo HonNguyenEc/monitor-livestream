@@ -7,6 +7,7 @@ import { Platform } from '../../../common/enums/platform.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { framePathOf } from '../../../config/runtime-artifacts';
 import { BackendSyncStore } from '../../backend';
+import { ClusterWindowService } from '../../cluster-window';
 import { DetectionStateStore } from '../../detection-state';
 import { ResolveFailureCode } from '../../resolvers/enums/resolve-failure-code.enum';
 import { failed, resolved, ResolveResult } from '../../resolvers/models/resolve-result.model';
@@ -38,6 +39,7 @@ describe('DetectionJobManager', () => {
   let resolve: jest.Mock<Promise<ResolveResult>, []>;
   let detect: jest.Mock<Promise<DetectorEnd>, [DetectorRun]>;
   let manager: DetectionJobManager;
+  let clusterWindow: { join: jest.Mock; leave: jest.Mock };
   let directoryOf: {
     channels: () => Promise<Channel[]>;
     channel: (key: string) => Promise<Channel | undefined>;
@@ -47,6 +49,7 @@ describe('DetectionJobManager', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     store = new DetectionStateStore();
+    clusterWindow = { join: jest.fn(), leave: jest.fn() };
     channels = [local, other, backend];
     epoch = 1;
     resolve = jest.fn().mockResolvedValue(resolved(['https://cdn/x.flv'], 'ok'));
@@ -76,6 +79,7 @@ describe('DetectionJobManager', () => {
         },
       } as unknown as BackendSyncStore,
       DATA_DIR,
+      clusterWindow as unknown as ClusterWindowService,
     );
   });
   afterEach(async () => {
@@ -91,6 +95,16 @@ describe('DetectionJobManager', () => {
     await jest.advanceTimersByTimeAsync(0);
     expect(store.get(local.key)).toMatchObject({ attempts: 1 });
     expect(detect.mock.calls[0][0].framePath).toBe(framePathOf(DATA_DIR, local.key));
+  });
+
+  it('gives a started job a tile of the mpv window, and takes it back when the job ends', async () => {
+    await manager.start(local);
+    expect(clusterWindow.join).toHaveBeenCalledWith(local.key, local.label, undefined);
+    expect(clusterWindow.leave).not.toHaveBeenCalled();
+
+    await manager.stop(local.key);
+
+    expect(clusterWindow.leave).toHaveBeenCalledWith(local.key);
   });
 
   it('answers the running job instead of starting a second one', async () => {
@@ -113,7 +127,7 @@ describe('DetectionJobManager', () => {
 
     expect(aborted.aborted).toBe(true);
     expect(manager.isActive(local.key)).toBe(false);
-    expect(store.has(local.key)).toBe(false);
+    expect(store.keys()).not.toContain(local.key);
   });
 
   it('forgets the state of a job that ended in error when it is stopped', async () => {
@@ -125,7 +139,7 @@ describe('DetectionJobManager', () => {
 
     await manager.stop(local.key);
 
-    expect(store.has(local.key)).toBe(false);
+    expect(store.keys()).not.toContain(local.key);
   });
 
   it('starting again after an error starts a fresh job', async () => {
@@ -153,6 +167,20 @@ describe('DetectionJobManager', () => {
     expect(first.aborted).toBe(true);
     expect(store.get(local.key)).toMatchObject({ jobState: JobState.RETRYING, attempts: 1 });
     expect(detect).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets a stop asked for while a start waits for the previous stop win', async () => {
+    await manager.start(local);
+    await jest.advanceTimersByTimeAsync(0);
+
+    const stopped = manager.stop(local.key);
+    const restarted = manager.start(local);
+    const stoppedAgain = manager.stop(local.key);
+    await Promise.all([stopped, restarted, stoppedAgain]);
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(manager.isActive(local.key)).toBe(false);
+    expect(detect).toHaveBeenCalledTimes(1);
   });
 
   it('restartActive restarts every running job from its channel as it is now, with a fresh attempt count', async () => {
@@ -227,7 +255,7 @@ describe('DetectionJobManager', () => {
       await jest.advanceTimersByTimeAsync(0);
 
       expect(manager.isActive(local.key)).toBe(false);
-      expect(store.has(local.key)).toBe(false);
+      expect(store.keys()).not.toContain(local.key);
       expect(detect).toHaveBeenCalledTimes(1);
     });
 
@@ -292,7 +320,7 @@ describe('DetectionJobManager', () => {
       await jest.advanceTimersByTimeAsync(0);
 
       expect(manager.isActive(local.key)).toBe(false);
-      expect(store.has(local.key)).toBe(false);
+      expect(store.keys()).not.toContain(local.key);
     });
   });
 
@@ -308,7 +336,7 @@ describe('DetectionJobManager', () => {
     await jest.advanceTimersByTimeAsync(1);
     await stopping;
 
-    expect(store.has(local.key)).toBe(false);
+    expect(store.keys()).not.toContain(local.key);
     expect(manager.isActive(local.key)).toBe(false);
   });
 
@@ -318,7 +346,7 @@ describe('DetectionJobManager', () => {
     await manager.start(local);
 
     expect(manager.isActive(local.key)).toBe(false);
-    expect(store.has(local.key)).toBe(false);
+    expect(store.keys()).not.toContain(local.key);
   });
 
   it('keeps the last resolved stream URL of a running job', async () => {
@@ -343,7 +371,7 @@ describe('DetectionJobManager', () => {
       await jest.advanceTimersByTimeAsync(GONE_SWEEP_MS);
 
       expect(manager.isActive(local.key)).toBe(false);
-      expect(store.has(local.key)).toBe(false);
+      expect(store.keys()).not.toContain(local.key);
       expect(manager.isActive(other.key)).toBe(true);
     });
 
@@ -356,7 +384,7 @@ describe('DetectionJobManager', () => {
       await jest.advanceTimersByTimeAsync(GONE_SWEEP_MS);
 
       expect(manager.isActive(backend.key)).toBe(false);
-      expect(store.has(backend.key)).toBe(false);
+      expect(store.keys()).not.toContain(backend.key);
       expect(manager.isActive(local.key)).toBe(true);
     });
 

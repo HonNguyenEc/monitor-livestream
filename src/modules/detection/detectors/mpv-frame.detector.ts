@@ -9,11 +9,14 @@ import { Detector } from '../../../common/enums/detector.enum';
 import { replaceFileWith } from '../../../common/fs/replace-file-with';
 import { safeErrorMessage } from '../../../common/utils/safe-error-message';
 import { DATA_DIR } from '../../../config/data-dir.module';
+import { ClusterWindowService } from '../../cluster-window';
 import { mpvConfigDirOf } from '../../../config/runtime-artifacts';
 import {
+  isMpvExe,
   MPV_IPC_CLIENT_FACTORY,
   MpvIpcClient,
   MpvIpcClientFactory,
+  MpvPlayer,
   MpvPlayerProvider,
   mpvLaunchArgs,
   mpvPipePath,
@@ -26,12 +29,16 @@ import {
   IMAGE_CHECK_MS,
   MPV_TITLE_PREFIX,
   PLAYING_CHECK_MS,
+  PLAYING_CHECK_RETRIES,
+  PLAYING_CHECK_RETRY_MS,
 } from '../constants/detection.constants';
 import { DetectorEnd, DetectorRun, FrameDetector } from './frame-detector.interface';
 
 /** What one mpv launch lets the watch loop ask: frames shown so far, and a picture of the current one. */
 interface Session {
   frames(): Promise<number>;
+  /** Like frames(), but null when the IPC request failed: no answer is not a count of 0. */
+  framesOrUnknown(): Promise<number | null>;
   snapshot(): Promise<boolean>;
   /** Aborts when the job stops or mpv exits. */
   over: AbortSignal;
@@ -44,8 +51,9 @@ interface Session {
 /**
  * `_wait_for_image` and `_watch_playing` of mpv_retry.py: a player that keeps the stream open,
  * asked over IPC how many frames it has shown. The first frame must come within 20 s; while
- * playing, a count that has not grown since the last 30 s check is a stall. IPC trouble counts as
- * no frames, never as an error.
+ * playing, a count that has not grown since the last 30 s check is a stall. IPC trouble is no
+ * error: it counts as no frames in the first-frame window, and while playing the check is retried
+ * before it counts as a stall.
  */
 @Injectable()
 export class MpvFrameDetector implements FrameDetector {
@@ -58,6 +66,7 @@ export class MpvFrameDetector implements FrameDetector {
     @Inject(MPV_IPC_CLIENT_FACTORY) private readonly createIpc: MpvIpcClientFactory,
     private readonly settings: LayoutSettingsStore,
     @Inject(DATA_DIR) private readonly dataDir: string,
+    private readonly clusterWindow: ClusterWindowService,
   ) {}
 
   async available(): Promise<boolean> {
@@ -67,7 +76,20 @@ export class MpvFrameDetector implements FrameDetector {
   async run(run: DetectorRun): Promise<DetectorEnd> {
     const mpv = await this.player.get();
     if (!mpv) return DetectorEnd.TOOL_MISSING;
-    const { show_mpv: show } = await this.settings.get();
+    const { show_mpv: show, enabled } = await this.settings.get();
+    const { channel } = run;
+    // mpv.net cannot draw into another window (as in Python); a shown mpv.exe draws into its job's tile.
+    const wid =
+      show && enabled && isMpvExe(mpv.path) ? await this.clusterWindow.videoWid(channel.key) : null;
+    return this.launchAndWatch(run, mpv, show, wid);
+  }
+
+  private async launchAndWatch(
+    run: DetectorRun,
+    mpv: MpvPlayer,
+    show: boolean,
+    wid: number | null,
+  ): Promise<DetectorEnd> {
     const { channel, signal } = run;
     const configDir = mpvConfigDirOf(this.dataDir, channel.key);
     await mkdir(configDir, { recursive: true });
@@ -77,10 +99,11 @@ export class MpvFrameDetector implements FrameDetector {
       configDir,
       pipePath,
       hidden: !show,
+      wid: wid ?? undefined,
       title: `${MPV_TITLE_PREFIX}${channel.label}`,
       url: run.url,
     });
-    // A job stopped while it looked for the player or read the settings must not start one.
+    // A job stopped while it looked for the player, read the settings or waited for a tile must not start one.
     if (signal.aborted) return DetectorEnd.STOPPED;
     const child = this.launch(mpv.path, args);
     if (!child) return DetectorEnd.PLAYER_FAILED;
@@ -120,7 +143,7 @@ export class MpvFrameDetector implements FrameDetector {
   ): Session {
     const over = AbortSignal.any([jobSignal, exitSignal]);
     let ipcError: string | null = null;
-    const ask = async <T>(question: () => Promise<T>, otherwise: T): Promise<T> => {
+    const ask = async <T, O>(question: () => Promise<T>, otherwise: O): Promise<T | O> => {
       try {
         const answer = await raceAbort(question(), over);
         ipcError = null;
@@ -130,15 +153,16 @@ export class MpvFrameDetector implements FrameDetector {
         return otherwise;
       }
     };
+    const askFrames = async (): Promise<number> => {
+      await ipc.connect();
+      return ipc.framesShown();
+    };
     return {
       over,
       stopped: jobSignal,
       lastError: () => ipcError,
-      frames: () =>
-        ask(async () => {
-          await ipc.connect();
-          return ipc.framesShown();
-        }, 0),
+      frames: () => ask(askFrames, 0),
+      framesOrUnknown: () => ask(askFrames, null),
       snapshot: () =>
         ask(() => replaceFileWith(framePath, (temp) => ipc.screenshotToFile(temp)), false),
     };
@@ -152,6 +176,7 @@ export class MpvFrameDetector implements FrameDetector {
     let last = await this.firstFrames(session);
     if (last === 0) return this.ended(session, DetectorEnd.NO_SIGNAL);
     let saveFailureLogged = false;
+    let retryLogged = false;
     for (;;) {
       const saved = await session.snapshot();
       if (!saved && !saveFailureLogged && !session.over.aborted) {
@@ -162,11 +187,35 @@ export class MpvFrameDetector implements FrameDetector {
       }
       report.frame(saved);
       if (!(await abortableSleep(PLAYING_CHECK_MS, session.over))) break;
-      const now = await session.frames();
+      const now = await this.framesWithRetry(session, (retry) => {
+        if (retryLogged) return;
+        retryLogged = true;
+        this.logger.log(`mpv of ${key}: frame count answered on retry ${retry}`);
+      });
       if (now <= last) break;
       last = now;
     }
     return this.ended(session, DetectorEnd.LOST_FRAMES);
+  }
+
+  /** The count of a playing check; an unanswered request is asked again, and 0 when it never came or the run ended. */
+  private async framesWithRetry(
+    session: Session,
+    survived: (retry: number) => void,
+  ): Promise<number> {
+    for (let retry = 0; ; retry++) {
+      const now = await session.framesOrUnknown();
+      if (now !== null) {
+        if (retry > 0) survived(retry);
+        return now;
+      }
+      if (
+        retry >= PLAYING_CHECK_RETRIES ||
+        !(await abortableSleep(PLAYING_CHECK_RETRY_MS, session.over))
+      ) {
+        return 0;
+      }
+    }
   }
 
   /** Polls once a second for up to 20 s; 0 when no frame came, or the player or the job ended first. */

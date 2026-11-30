@@ -10,7 +10,7 @@ export function backendErrorText(error: unknown): string {
   if (error instanceof BackendAuthError) {
     return error.status === NO_HTTP_STATUS
       ? ErrorMessage.backendNotConnected
-      : ErrorMessage.backendLoginExpired;
+      : ErrorMessage.backendSessionEnded;
   }
   if (error instanceof BackendAnswerError) {
     return ErrorMessage.backendAnswerInvalid;

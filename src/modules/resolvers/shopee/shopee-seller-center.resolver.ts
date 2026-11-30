@@ -43,16 +43,9 @@ import {
   SHOPEE_REQUEST_FAILED_EVENT,
 } from './seller-center.constants';
 import { toSafeId } from '../../../common/utils/to-safe-id';
-import {
-  HTTP_URL_PROTOCOLS,
-  MSG_INVALID_JSON_BODY,
-} from '../../../common/constants/http.constants';
-import { PYTHON_NONE } from '../../../common/constants/python.constants';
-
-function isStreamUrl(value: string): boolean {
-  const url = URL.parse(value);
-  return url !== null && HTTP_URL_PROTOCOLS.includes(url.protocol);
-}
+import { MSG_INVALID_JSON_BODY } from '../../../common/constants/http.constants';
+import { isHttpUrl } from '../../../common/utils/is-http-url';
+import { pythonStr } from '../../../common/utils/python-values';
 
 // An outage is not an expired login, so the operator is not sent to paste a new cookie.
 function answerFailure(
@@ -77,10 +70,6 @@ function loginFailure(login: LoginLookup): ResolveFailure {
 }
 
 type SessionLookup = { sessionId: number } | { failure: ResolveFailure };
-
-function text(value: unknown): string {
-  return value === undefined || value === null ? PYTHON_NONE : String(value);
-}
 
 @Injectable()
 export class ShopeeSellerCenterResolver implements PlatformResolver {
@@ -152,7 +141,7 @@ export class ShopeeSellerCenterResolver implements PlatformResolver {
       return { failure: failed(ResolveFailureCode.NOT_LIVE, MSG_NO_ONGOING) };
     }
     const errCode = 'err_code' in data ? data.err_code : data.error;
-    const reason = invalidBody ? MSG_INVALID_JSON_BODY : safeError(text(errCode));
+    const reason = invalidBody ? MSG_INVALID_JSON_BODY : safeError(pythonStr(errCode));
     return {
       failure: failed(
         ResolveFailureCode.ONGOING_LOOKUP_FAILED,
@@ -176,12 +165,13 @@ export class ShopeeSellerCenterResolver implements PlatformResolver {
     if (info.sessionStatus !== SESSION_STATUS_LIVE) {
       return failed(
         ResolveFailureCode.NOT_LIVE,
-        msgNotLive(sessionId, safeError(text(info.sessionStatus))),
+        msgNotLive(sessionId, safeError(pythonStr(info.sessionStatus))),
       );
     }
     const url = info.sessionStreamingUrl;
-    if (typeof url === 'string' && isStreamUrl(url)) {
-      return resolved([url], msgResolved(sessionId, safeError(String(info.sessionTitle || ''))));
+    if (typeof url === 'string' && isHttpUrl(url)) {
+      const title = info.sessionTitle;
+      return resolved([url], msgResolved(sessionId, safeError(String(title || ''))), title);
     }
     return failed(ResolveFailureCode.NO_PLAY_URL, msgNoPlayUrl(sessionId));
   }

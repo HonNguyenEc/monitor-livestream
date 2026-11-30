@@ -1,13 +1,13 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 
-import { execFileHidden, killProcessTree, spawnHidden } from './hidden-process';
+import { killProcessTree, spawnHidden } from './hidden-process';
+import { TASKKILL_EXE } from './process.constants';
 
-jest.mock('node:child_process', () => ({ execFile: jest.fn(), spawn: jest.fn() }));
+jest.mock('node:child_process', () => ({ spawn: jest.fn() }));
 
 describe('hidden-process', () => {
   const spawnMock = spawn as unknown as jest.Mock;
-  const execFileMock = execFile as unknown as jest.Mock;
 
   afterEach(() => jest.clearAllMocks());
 
@@ -34,21 +34,6 @@ describe('hidden-process', () => {
     ).not.toThrow();
   });
 
-  it('runs a command to completion with no console window', async () => {
-    execFileMock.mockImplementation((_file, _args, _options, callback) =>
-      callback(null, { stdout: 'out', stderr: '' }),
-    );
-
-    const result = await execFileHidden('reg', ['query', 'HKCU'], { timeout: 5 });
-
-    expect(result).toEqual({ stdout: 'out', stderr: '' });
-    expect(execFileMock.mock.calls[0][2]).toEqual({
-      timeout: 5,
-      encoding: 'utf8',
-      windowsHide: true,
-    });
-  });
-
   describe('killProcessTree', () => {
     const onWindows = process.platform === 'win32' ? it : it.skip;
     const killer = (): EventEmitter => {
@@ -69,7 +54,7 @@ describe('hidden-process', () => {
 
       expect(await result).toBe(confirmed);
       expect(spawnMock).toHaveBeenCalledWith(
-        'taskkill',
+        TASKKILL_EXE,
         ['/T', '/F', '/PID', '42'],
         expect.objectContaining({ windowsHide: true }),
       );

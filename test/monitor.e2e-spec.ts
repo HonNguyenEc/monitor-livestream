@@ -1,7 +1,10 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { NestFastifyApplication } from '@nestjs/platform-fastify';
 
 import { createTestApp } from './helpers/create-test-app';
-import { createDataDir, removeDataDir } from './helpers/data-dir';
+import { createDataDir, readDataFile, removeDataDir } from './helpers/data-dir';
 import { hang } from './helpers/frame-grabs';
 import { callApi } from './helpers/http';
 import { pollUntil } from './helpers/poll-until';
@@ -88,5 +91,54 @@ describe('Monitor Livestream monitor (e2e)', () => {
       tiktok_uno: expect.stringMatching(/^(retrying|checking_image)$/),
       tiktok_two: 'stopped',
     });
+  });
+});
+
+describe('Monitor Livestream monitor restart (e2e)', () => {
+  let dataDir: string;
+  let app: NestFastifyApplication | undefined;
+
+  const boot = async (): Promise<NestFastifyApplication> =>
+    createTestApp({
+      dataDir,
+      ytdlpRunner: { run: () => Promise.resolve(STREAM_RUN) },
+      frameGrabber: { grab: hang },
+    });
+
+  beforeEach(async () => {
+    dataDir = await createDataDir({
+      'mpv_layout.json': { detector: 'ffmpeg' },
+      'shops.json': { shops: [{ platform: 'tiktok', username: 'one' }] },
+    });
+  });
+  afterEach(async () => {
+    await app?.close();
+    await removeDataDir(dataDir);
+  });
+
+  it('a restart keeps the selection, and a stop before the next one clears it', async () => {
+    app = await boot();
+    await callApi(app, 'POST', '/monitor/start', { platforms: ['tiktok'], keys: ['tiktok_one'] });
+    await app.close();
+
+    app = await boot();
+    expect((await callApi(app, 'GET', '/monitor')).json()).toEqual({
+      running: true,
+      platforms: ['tiktok'],
+      keys: ['tiktok_one'],
+    });
+    await callApi(app, 'POST', '/monitor/stop');
+    await app.close();
+
+    app = await boot();
+    expect((await callApi(app, 'GET', '/monitor')).json().running).toBe(false);
+  });
+
+  it('an unreadable monitor.json starts without a monitor and is left alone', async () => {
+    await writeFile(join(dataDir, 'monitor.json'), '{oops', 'utf8');
+    app = await boot();
+
+    expect((await callApi(app, 'GET', '/monitor')).json().running).toBe(false);
+    expect(await readDataFile(dataDir, 'monitor.json')).toBe('{oops');
   });
 });

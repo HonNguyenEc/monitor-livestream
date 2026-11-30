@@ -1,3 +1,4 @@
+import { LiveKind } from '../../../common/enums/live-kind.enum';
 import { JobState } from '../../../common/enums/job-state.enum';
 import { LiveStatus } from '../../../common/enums/live-status.enum';
 import { Platform } from '../../../common/enums/platform.enum';
@@ -15,9 +16,11 @@ const SHOP: StoredShop = {
   index: 0,
 };
 
+const NO_KIND = { kind: null, by: null };
+
 describe('toShopRow', () => {
   it('reports the idle state for a channel without a job', () => {
-    expect(toShopRow(SHOP, {}, IDLE_DETECTION)).toMatchObject({
+    expect(toShopRow(SHOP, {}, IDLE_DETECTION, NO_KIND)).toMatchObject({
       status: LiveStatus.NOT_CHECKED,
       job_state: JobState.STOPPED,
       attempts: 0,
@@ -26,6 +29,9 @@ describe('toShopRow', () => {
       checked_at: null,
       live_since: null,
       frame_url: null,
+      title: null,
+      live_kind: null,
+      live_kind_by: null,
     });
   });
 
@@ -42,7 +48,9 @@ describe('toShopRow', () => {
         liveSince: null,
         framePath: 'C:\\frames\\a.jpg',
         frameAtMs: 1234,
+        title: 'POSY LIVE_23.11_AI',
       },
+      { kind: LiveKind.AI, by: 'brand-live-date-ai' },
     );
 
     expect(row).toMatchObject({
@@ -53,11 +61,14 @@ describe('toShopRow', () => {
       message: null,
       checked_at: '2026-01-01T00:00:00Z',
       frame_url: '/api/v1/shops/tiktok_a/frame?t=1234',
+      title: 'POSY LIVE_23.11_AI',
+      live_kind: 'ai',
+      live_kind_by: 'brand-live-date-ai',
     });
   });
 
   it('has no frame url while the frame time is unknown', () => {
-    const row = toShopRow(SHOP, {}, { ...IDLE_DETECTION, framePath: 'x.jpg' });
+    const row = toShopRow(SHOP, {}, { ...IDLE_DETECTION, framePath: 'x.jpg' }, NO_KIND);
 
     expect(row.frame_url).toBeNull();
   });

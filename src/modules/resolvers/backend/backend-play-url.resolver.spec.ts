@@ -152,6 +152,7 @@ describe('BackendPlayUrlResolver', () => {
         ok: true,
         urls: [PLAY_URL],
         detail: 'session •••4567 via the backend (Title)',
+        title: 'Title',
       });
       expect(asked()).toEqual(['session-a', 'session-b']);
       expect(store.sessionOf(BRAND)).toMatchObject({
@@ -179,13 +180,16 @@ describe('BackendPlayUrlResolver', () => {
       });
     });
 
-    it('fails with no_play_url when the session is live but gives no URL', async () => {
-      api.playUrl.mockResolvedValue(answer({ playUrl: '' }));
+    it.each(['', '--script=x.lua', 'file:///C:/x.flv'])(
+      'fails with no_play_url when the session is live but gives no http(s) URL (%j)',
+      async (playUrl) => {
+        api.playUrl.mockResolvedValue(answer({ playUrl }));
 
-      const result = await resolver.resolve(REQUEST);
+        const result = await resolver.resolve(REQUEST);
 
-      expect(result).toMatchObject({ ok: false, code: ResolveFailureCode.NO_PLAY_URL });
-    });
+        expect(result).toMatchObject({ ok: false, code: ResolveFailureCode.NO_PLAY_URL });
+      },
+    );
 
     it('reads a 400 as a brand without an API session, not as a failure', async () => {
       api.playUrl.mockRejectedValue(failure(HttpStatus.BAD_REQUEST));
@@ -356,6 +360,27 @@ describe('BackendPlayUrlResolver', () => {
       advance(1 * SECOND);
       await resolver.resolve(REQUEST);
       expect(api.playUrl).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not cache a lookup that timed out only because the resolve budget ran low', async () => {
+      store.setBoard(new Map([[BRAND, [schedule('a', -5)]]]));
+      api.playUrl
+        .mockImplementationOnce(() => {
+          advance(23 * SECOND);
+          return Promise.resolve(offline());
+        })
+        .mockImplementationOnce(() => {
+          advance(2 * SECOND);
+          return Promise.reject(failure(0));
+        })
+        .mockResolvedValue(answer());
+
+      const first = await resolver.resolve(REQUEST);
+      const next = await resolver.resolve(REQUEST);
+
+      expect(first).toMatchObject({ ok: false, code: ResolveFailureCode.NOT_LIVE });
+      expect(next).toMatchObject({ ok: true });
+      expect(api.playUrl).toHaveBeenCalledTimes(3);
     });
 
     it('answers backend_not_connected when the login is gone, without caching it', async () => {

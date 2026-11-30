@@ -12,3 +12,8 @@ export const MonitorEvent = {
   stopped: 'monitor_stopped',
   configError: 'monitor_config_error',
 } as const;
+
+export const MONITOR_FILE = 'monitor.json';
+export const MONITOR_FILE_INDENT = 2;
+/** Marks a restored monitor whose backend session still waits for its first sync, so that sync counts as a new session. */
+export const UNSYNCED_EPOCH = -1;

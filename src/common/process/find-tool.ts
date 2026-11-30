@@ -2,18 +2,17 @@ import { delimiter, join } from 'node:path';
 
 import { isFile } from '../fs/is-file';
 import { ExternalTool, toolFileName } from './external-tool';
-import { TOOLS_FOLDER } from './process.constants';
 
 const SURROUNDING_QUOTES = /^"|"$/g;
 
-/** The tool in `<dataDir>/tools`, else on PATH; null when neither has it. */
+/** The tool in the first of `toolFolders` that has it, else on PATH; null when none has it. */
 export async function findTool(
   tool: ExternalTool,
-  dataDir: string,
+  toolFolders: readonly string[],
   pathEnv: string = process.env.PATH ?? '',
 ): Promise<string | null> {
   const file = toolFileName(tool);
-  const folders = [join(dataDir, TOOLS_FOLDER), ...pathEnv.split(delimiter)];
+  const folders = [...toolFolders, ...pathEnv.split(delimiter)];
   for (const folder of folders) {
     const clean = folder.replace(SURROUNDING_QUOTES, '');
     if (clean === '') continue;

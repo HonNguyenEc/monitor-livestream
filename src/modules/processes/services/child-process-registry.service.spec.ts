@@ -7,6 +7,7 @@ import { Test } from '@nestjs/testing';
 import * as jsonFile from '../../../common/fs/json-file';
 import { killProcessTree, spawnHidden } from '../../../common/process/hidden-process';
 import { inspectProcesses } from '../../../common/process/process-image';
+import { POWERSHELL_EXE } from '../../../common/process/process.constants';
 import { DATA_DIR } from '../../../config/data-dir.module';
 import { childPidsPathOf } from '../../../config/runtime-artifacts';
 import {
@@ -91,6 +92,21 @@ describe('ChildProcessRegistry', () => {
     child.emit('exit');
     await afterSaved(async () => expect(await recorded()).toEqual([]));
   });
+
+  (process.platform === 'win32' ? it : it.skip)(
+    'records the PowerShell helper under the image name the process query reports, so a sweep can match it',
+    async () => {
+      spawnMock.mockReturnValue(fakeChild(4343));
+
+      registry.launch(POWERSHELL_EXE, ['-NoProfile']);
+
+      await afterSaved(async () =>
+        expect(await recorded()).toEqual([
+          { pid: 4343, image: 'powershell.exe', launchedAtMs: expect.any(Number) },
+        ]),
+      );
+    },
+  );
 
   it('does not track a child that failed to start', async () => {
     spawnMock.mockReturnValue(fakeChild(undefined));
@@ -364,6 +380,24 @@ describe('ChildProcessRegistry', () => {
           { pid: 77, image: 'mpv.exe', launchedAtMs: expect.any(Number) },
         ]),
       );
+    });
+
+    it('keeps those records when a launch rewrites the file while the query is still pending', async () => {
+      const records = [{ pid: 10, image: 'mpv.exe', launchedAtMs: LAUNCHED }];
+      await writeRecorded(records);
+      let answer: (value: null) => void = () => undefined;
+      inspectMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      spawnMock.mockReturnValue(fakeChild(77));
+      const sweeping = registry.sweepOrphans();
+      while (inspectMock.mock.calls.length === 0) await new Promise(setImmediate);
+
+      registry.launch('mpv.exe', []);
+      const launched = { pid: 77, image: 'mpv.exe', launchedAtMs: expect.any(Number) };
+      await afterSaved(async () => expect(await recorded()).toEqual([...records, launched]));
+      answer(null);
+      await sweeping;
+
+      expect(await recorded()).toEqual([...records, launched]);
     });
 
     it('moves an unreadable file aside instead of overwriting it, and kills nothing', async () => {

@@ -1,4 +1,5 @@
 import { API_PREFIX, FRAME_ROUTE, SHOPS_ROUTE } from '../../../common/constants/app.constants';
+import { LiveKindVerdict } from '../../../common/live-kind/live-kind';
 import { Platform } from '../../../common/enums/platform.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { DetectionSnapshot } from '../../detection-state';
@@ -19,6 +20,7 @@ export function toShopRow(
   shop: StoredShop,
   cookies: CookieStore,
   detection: DetectionSnapshot,
+  kind: LiveKindVerdict,
 ): ShopRowDto {
   return {
     key: shop.key,
@@ -34,6 +36,9 @@ export function toShopRow(
     live_since: detection.liveSince,
     frame_url: frameUrl(shop.key, detection),
     cookie_set: shop.platform === Platform.SHOPEE && hasStoredCookie(shop.record, cookies),
+    title: detection.title,
+    live_kind: kind.kind,
+    live_kind_by: kind.by,
   };
 }
 
@@ -48,10 +53,11 @@ export function toShopDetail(
   shop: StoredShop,
   cookies: CookieStore,
   detection: DetectionSnapshot,
+  kind: LiveKindVerdict,
   backend?: BackendDetailParts,
 ): ShopDetailDto {
   return {
-    ...toShopRow(shop, cookies, detection),
+    ...toShopRow(shop, cookies, detection, kind),
     config: toShopConfig(shop),
     session: backend?.session ?? null,
     schedules: backend?.schedules ?? [],

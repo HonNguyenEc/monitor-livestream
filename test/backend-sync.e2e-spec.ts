@@ -1,10 +1,12 @@
 import { NestFastifyApplication } from '@nestjs/platform-fastify';
 
+import { ErrorMessage } from '../src/common/constants/error-messages.constants';
 import { BackendRequestError } from '../src/modules/backend/errors/backend-request.error';
 import { createTestApp } from './helpers/create-test-app';
 import { createDataDir, removeDataDir } from './helpers/data-dir';
 import {
-  ADMIN_LOGIN,
+  ADMIN_ACCESS,
+  ADMIN_SESSION,
   BRAND_ID,
   BRAND_KEY,
   BRAND_NAME,
@@ -52,7 +54,7 @@ describe('Backend sync (e2e)', () => {
     await removeDataDir(dataDir);
   });
 
-  it('shows no backend channel and calls no backend before a login', async () => {
+  it('shows no backend channel and calls no backend before a session push', async () => {
     const { items } = (await callApi(app, 'GET', '/shops')).json();
 
     expect(items.map((row: { key: string }) => row.key)).toEqual(['tiktok_local_one']);
@@ -60,8 +62,8 @@ describe('Backend sync (e2e)', () => {
     expect((await callApi(app, 'GET', `/shops/${BRAND_KEY}`)).statusCode).toBe(404);
   });
 
-  it('syncs on login: the status counts them and the channels follow the local ones', async () => {
-    const login = (await callApi(app, 'POST', '/backend/login', ADMIN_LOGIN)).json();
+  it('syncs on the first session push: the status counts them and the channels follow the local ones', async () => {
+    const login = (await callApi(app, 'PUT', '/backend/session', ADMIN_SESSION)).json();
 
     expect(login).toMatchObject({ connected: true, error: null, brands: 1, schedules: 1 });
     expect(login.synced_at).toEqual(expect.any(String));
@@ -81,6 +83,9 @@ describe('Backend sync (e2e)', () => {
       live_since: null,
       frame_url: null,
       cookie_set: false,
+      title: null,
+      live_kind: 'ai',
+      live_kind_by: 'schedule',
     });
   });
 
@@ -171,37 +176,127 @@ describe('Backend sync (e2e)', () => {
     expect(JSON.stringify(response.json())).not.toContain('access-1');
   });
 
-  it('clears the channels and the counts on logout', async () => {
+  it('clears the channels and the counts on DELETE /backend/session, which can be repeated', async () => {
     await loginToFakeBackend(app);
 
-    const status = (await callApi(app, 'POST', '/backend/logout')).json();
+    const status = (await callApi(app, 'DELETE', '/backend/session')).json();
+    const again = await callApi(app, 'DELETE', '/backend/session');
 
     expect(status).toMatchObject({
       connected: false,
+      email: '',
       synced_at: null,
       error: null,
       brands: 0,
       schedules: 0,
     });
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toEqual({ ...status, api_calls_5m: expect.any(Number) });
     expect((await callApi(app, 'GET', '/shops')).json().items).toHaveLength(1);
     expect((await callApi(app, 'GET', `/shops/${BRAND_KEY}`)).statusCode).toBe(404);
     expectError(await callApi(app, 'POST', '/backend/sync'), 400, 'BACKEND_NOT_CONNECTED');
   });
 
-  it('replaces the previous login rows when logging in again', async () => {
+  it("drops the previous account's channels and syncs when another account is pushed", async () => {
     await loginToFakeBackend(app);
+    backend.data.access = { ...ADMIN_ACCESS, user_id: 8, role: 'shop' };
     backend.data.brands = [];
 
-    await loginToFakeBackend(app);
+    const status = (
+      await callApi(app, 'PUT', '/backend/session', {
+        access_token: 'access-8',
+        refresh_token: 'refresh-8',
+        email: 'shop@example.com',
+      })
+    ).json();
 
+    expect(status).toMatchObject({ connected: true, email: 'sh•••@example.com', name: '' });
+    expect(status).toMatchObject({ role: 'shop', brands: 0 });
     expect((await callApi(app, 'GET', '/shops')).json().items).toHaveLength(1);
-    expect((await callApi(app, 'GET', '/backend/status')).json()).toMatchObject({ brands: 0 });
+    expect((await callApi(app, 'GET', `/shops/${BRAND_KEY}`)).statusCode).toBe(404);
   });
 
-  it('still logs in when the first sync fails, and says so in the status', async () => {
+  it('swaps in newer tokens of the same account without syncing again, and reads with them', async () => {
+    await loginToFakeBackend(app);
+    backend.request.mockClear();
+    const paths = (): string[] =>
+      backend.request.mock.calls.map(([, url]) => new URL(url as string).pathname);
+
+    const same = await callApi(app, 'PUT', '/backend/session', ADMIN_SESSION);
+    const newer = { access_token: 'access-2', refresh_token: 'refresh-2' };
+    const swapped = (await callApi(app, 'PUT', '/backend/session', newer)).json();
+
+    expect(same.statusCode).toBe(200);
+    expect(paths()).toEqual(['/api/v1/auth/me/access']);
+    expect(swapped).toMatchObject({ connected: true, email: 'ad•••@example.com', brands: 1 });
+    await callApi(app, 'POST', '/backend/sync');
+    expect(backend.request.mock.calls.at(-1)?.[2]).toMatchObject({ token: 'access-2' });
+  });
+
+  it.each([
+    ['a line break in a token', { ...ADMIN_SESSION, access_token: 'access\r\nX-Evil: 1' }],
+    ['a space in a token', { ...ADMIN_SESSION, refresh_token: 'Bearer refresh' }],
+    ['a non-ASCII token', { ...ADMIN_SESSION, access_token: 'truy-cập' }],
+    ['a token over 4096 characters', { ...ADMIN_SESSION, access_token: 'a'.repeat(4097) }],
+    ['an email over 256 characters', { ...ADMIN_SESSION, email: 'e'.repeat(257) }],
+  ])('answers 400 BAD_REQUEST without calling the backend for %s', async (_case, body) => {
+    backend.request.mockClear();
+
+    expectError(await callApi(app, 'PUT', '/backend/session', body), 400, 'BAD_REQUEST');
+
+    expect(backend.request).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 BACKEND_SESSION_REJECTED for a refused token and stays disconnected', async () => {
+    backend.data.failures['/auth/me/access'] = new BackendRequestError('x', 401);
+
+    expectError(
+      await callApi(app, 'PUT', '/backend/session', ADMIN_SESSION),
+      400,
+      'BACKEND_SESSION_REJECTED',
+    );
+    expect((await callApi(app, 'GET', '/backend/status')).json().connected).toBe(false);
+    expect(backend.request).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a session over plain http to another machine without calling it', async () => {
+    await app.close();
+    app = await createTestApp({
+      dataDir,
+      backendHttp: backend,
+      backendUrl: 'http://10.0.0.5:8000',
+    });
+
+    const response = await callApi(app, 'PUT', '/backend/session', ADMIN_SESSION);
+
+    expectError(response, 400, 'BACKEND_LOGIN_FAILED');
+    expect(response.json().detail).toContain('https://');
+    expect(backend.request).not.toHaveBeenCalled();
+  });
+
+  it('ends the session and sends the operator to the admin when the refresh is refused', async () => {
+    await loginToFakeBackend(app);
+    backend.data.failures['/brands'] = new BackendRequestError('x', 401);
+    backend.data.failures['/auth/refresh'] = new BackendRequestError('x', 401);
+
+    const status = (await callApi(app, 'POST', '/backend/sync')).json();
+
+    expect(status).toMatchObject({ connected: false, email: '', brands: 0 });
+    expect(status.error).toBe(ErrorMessage.backendSessionEnded);
+    expect((await callApi(app, 'GET', '/shops')).json().items).toHaveLength(1);
+    backend.data.failures = {};
+    await loginToFakeBackend(app);
+    expect((await callApi(app, 'GET', '/shops')).json().items).toHaveLength(2);
+  });
+
+  it.each(['/backend/login', '/backend/logout'])('no longer serves POST %s', async (path) => {
+    expectError(await callApi(app, 'POST', path, ADMIN_SESSION), 404, 'NOT_FOUND');
+  });
+
+  it('still takes the session when the first sync fails, and says so in the status', async () => {
     backend.data.failures['/brands'] = new BackendRequestError('x', 500);
 
-    const login = await callApi(app, 'POST', '/backend/login', ADMIN_LOGIN);
+    const login = await callApi(app, 'PUT', '/backend/session', ADMIN_SESSION);
 
     expect(login.statusCode).toBe(200);
     expect(login.json()).toMatchObject({ connected: true, brands: 0, error: expect.any(String) });

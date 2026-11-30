@@ -1,8 +1,7 @@
-import { execFile } from 'node:child_process';
-
+import { runHidden } from '../../../common/process/hidden-process';
 import { parseUninstallEntries, UninstallRegistry } from './uninstall-registry.service';
 
-jest.mock('node:child_process', () => ({ execFile: jest.fn() }));
+jest.mock('../../../common/process/hidden-process');
 
 const ROOT = 'HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall';
 const REG_OUTPUT = [
@@ -43,21 +42,21 @@ describe('parseUninstallEntries', () => {
 });
 
 describe('UninstallRegistry', () => {
-  const execFileMock = execFile as unknown as jest.Mock;
+  const runMock = runHidden as jest.Mock;
 
   afterEach(() => jest.clearAllMocks());
 
   it('queries the per-user hive before the machine hive', async () => {
-    execFileMock.mockImplementation((_file, args: string[], _options, callback) => {
+    runMock.mockImplementation((_file, args: string[]) => {
       const stdout = args[1].startsWith('HKCU')
         ? REG_OUTPUT.replace(/HKEY_LOCAL_MACHINE/g, 'HKEY_CURRENT_USER')
         : '';
-      callback(null, { stdout, stderr: '' });
+      return Promise.resolve({ exitCode: 0, stdout, stderr: '', timedOut: false });
     });
 
     const entries = await new UninstallRegistry().entries();
 
-    expect(execFileMock.mock.calls.map((call) => call[1][1])).toEqual([
+    expect(runMock.mock.calls.map((call) => call[1][1])).toEqual([
       'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
       'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
     ]);
@@ -65,9 +64,7 @@ describe('UninstallRegistry', () => {
   });
 
   it('treats a failed query as no entries', async () => {
-    execFileMock.mockImplementation((_file, _args, _options, callback) =>
-      callback(new Error('exit 1')),
-    );
+    runMock.mockResolvedValue({ exitCode: 1, stdout: REG_OUTPUT, stderr: '', timedOut: false });
 
     expect(await new UninstallRegistry().entries()).toEqual([]);
   });

@@ -1,6 +1,10 @@
+import { HttpStatus } from '@nestjs/common';
+
 import { FakeLoginState } from '../../../../test/helpers/fake-login-state';
+import { ErrorMessage } from '../../../common/constants/error-messages.constants';
 import { BackendApiClient } from '../clients/backend-api.client';
 import { SESSION_SOURCE_CURRENT, SESSION_SOURCE_SCHEDULE } from '../constants/backend.constants';
+import { BackendAuthError } from '../errors/backend-auth.error';
 import { BackendSchedule } from '../models/backend-schedule.model';
 import { PlayUrlAnswer } from '../models/play-url-answer.model';
 import { BackendPlayUrlGateway } from './backend-play-url.gateway';
@@ -68,6 +72,26 @@ describe('BackendPlayUrlGateway', () => {
 
     await expect(gateway.lookup('b1', '', null, 5000)).rejects.toThrow('down');
     expect(store.sessionOf('b1')).toBeNull();
+  });
+
+  it('reports why the login ended when a lookup got the refresh token refused', async () => {
+    const refused = new BackendAuthError('x', HttpStatus.UNAUTHORIZED);
+    refused.endedEpoch = login.epoch + 1;
+    playUrl.mockImplementation(() => {
+      login.connected = false;
+      return Promise.reject(refused);
+    });
+
+    await expect(gateway.lookup('b1', '', null, 5000)).rejects.toBe(refused);
+    expect(store.status.error).toBe(ErrorMessage.backendSessionEnded);
+  });
+
+  it('keeps the status error when a lookup only finds no login', async () => {
+    login.connected = false;
+    playUrl.mockRejectedValue(new BackendAuthError('x'));
+
+    await expect(gateway.lookup('b1', '', null, 5000)).rejects.toThrow('x');
+    expect(store.status.error).toBeNull();
   });
 
   it('exposes the login state', () => {
