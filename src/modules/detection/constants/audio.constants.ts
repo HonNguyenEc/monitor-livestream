@@ -14,6 +14,9 @@ export const MPV_AUDIO_UNAVAILABLE_MS = 10 * MS_PER_SECOND;
 export const FFMPEG_SILENT_SAMPLES = 2;
 
 export const ASTATS_RMS_KEY = 'lavfi.astats.Overall.RMS_level';
+export const ASTATS_PEAK_KEY = 'lavfi.astats.Overall.Peak_level';
+/** A player drawing into a window tile is asked for its meter peak this often. */
+export const MPV_METER_POLL_MS = 100;
 export const ASTATS_SILENCE = '-inf';
 
 /** dB values are reported in 0.1 steps. */
