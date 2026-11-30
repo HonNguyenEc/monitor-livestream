@@ -1,19 +1,16 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
-import { fsErrorSummary } from '../../../common/fs/fs-error';
-import { isPlainObject } from '../../../common/utils/is-plain-object';
-import { ShopField } from '../constants/shop-fields.constants';
-import { COOKIES_FILE } from '../constants/shops.constants';
-import { RememberedCookie } from '../models/remembered-cookie.model';
-import { isCookieStoreUnreadable } from '../utils/data-file-errors';
-import { CookieStore } from '../models/shop-record.model';
+import { AsyncLock } from '../../../common/concurrency/async-lock';
+import { pythonStr } from '../../../common/utils/python-values';
+import { CookieStore } from '../models/cookie-store.model';
 import { CookieRepository } from '../repositories/cookie.repository';
-import { isPythonTruthy, pythonStr } from '../../../common/utils/python-values';
+import { isCookieStoreUnreadable } from '../utils/data-file-errors';
 
-/** Owns shopee_cookies.json: one cookie per user_id still in use by a shop in shops.json. */
+/** Owns shopee_cookies.json: one Seller Center cookie per Shopee user_id. */
 @Injectable()
 export class ShopCookieService {
-  private readonly logger = new Logger(ShopCookieService.name);
+  // Serializes the read-modify-write of the file, so two cookies saved together both land.
+  private readonly writeLock = new AsyncLock();
 
   constructor(private readonly cookieRepository: CookieRepository) {}
 
@@ -34,55 +31,12 @@ export class ShopCookieService {
     return this.cookieRepository.load();
   }
 
-  async remember(cookie: string, userId: unknown): Promise<RememberedCookie> {
-    const cookies = await this.cookieRepository.load();
-    const key = pythonStr(userId);
-    const previous = Object.hasOwn(cookies, key) ? cookies[key] : undefined;
-    cookies[key] = cookie;
-    await this.cookieRepository.save(cookies);
-    return { cookies, undo: () => this.restore(key, previous) };
-  }
-
-  /**
-   * Drops the cookie of `userId` once no shop uses it. Runs after shops.json is saved, so any failure
-   * here is logged and skipped (a stale cookie is harmless) rather than failing a saved change.
-   */
-  async forgetUnused(userId: unknown, shops: unknown[]): Promise<void> {
-    if (!isPythonTruthy(userId)) {
-      return;
-    }
-    try {
+  /** Replaces the cookie of `userId`; throws COOKIES_FILE_UNREADABLE without touching the file. */
+  remember(cookie: string, userId: number): Promise<void> {
+    return this.writeLock.run(async () => {
       const cookies = await this.cookieRepository.load();
-      if (dropIfUnused(cookies, pythonStr(userId), shops)) {
-        await this.cookieRepository.save(cookies);
-      }
-    } catch (error) {
-      this.logger.warn(`Left ${COOKIES_FILE} as it is: ${fsErrorSummary(error)}`);
-    }
-  }
-
-  private async restore(key: string, previous: unknown): Promise<void> {
-    try {
-      const cookies = await this.cookieRepository.load();
-      if (previous === undefined) {
-        delete cookies[key];
-      } else {
-        cookies[key] = previous;
-      }
+      cookies[pythonStr(userId)] = cookie;
       await this.cookieRepository.save(cookies);
-    } catch (error) {
-      this.logger.warn(`Could not restore ${COOKIES_FILE}: ${fsErrorSummary(error)}`);
-    }
+    });
   }
-}
-
-function dropIfUnused(cookies: CookieStore, userId: string, shops: unknown[]): boolean {
-  const used = shops.some(
-    (shop) => isPlainObject(shop) && pythonStr(shop[ShopField.USER_ID]) === userId,
-  );
-  if (used || !Object.hasOwn(cookies, userId)) {
-    return false;
-  }
-  delete cookies[userId];
-  return true;
 }

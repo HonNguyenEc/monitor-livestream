@@ -50,6 +50,10 @@ export class AuthenticatedBackendTransport implements BackendLoginState {
     return this.loginEpoch;
   }
 
+  get userId(): number | null {
+    return this.session?.user.id ?? null;
+  }
+
   get user(): BackendUser | null {
     return this.session?.user ?? null;
   }

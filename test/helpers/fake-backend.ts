@@ -1,8 +1,7 @@
 import { NestFastifyApplication } from '@nestjs/platform-fastify';
 
-import { Platform } from '../../src/common/enums/platform.enum';
 import { BackendRequestError } from '../../src/modules/backend/errors/backend-request.error';
-import { shopKey } from '../../src/modules/shops/utils/shop-identity';
+import { backendKey } from '../../src/modules/shops/utils/shop-identity';
 import { callApi } from './http';
 
 export const ADMIN_SESSION = {
@@ -13,7 +12,7 @@ export const ADMIN_SESSION = {
 };
 export const BRAND_ID = '0123456789abcdef0123456789abcdef';
 export const BRAND_NAME = 'Sample Brand';
-export const BRAND_KEY = shopKey(Platform.SHOPEE, { brand_id: BRAND_ID });
+export const BRAND_KEY = backendKey(BRAND_ID);
 
 export const ADMIN_ACCESS = {
   user_id: 7,
@@ -27,6 +26,7 @@ export interface FakeBackendData {
   /** The /auth/me/access answer, whatever token is sent. */
   access: unknown;
   brands: unknown;
+  channels: unknown;
   board: unknown;
   playUrl: unknown;
   /** Replaces the answer of a path ending with the key by a failure. */
@@ -41,6 +41,7 @@ export function fakeBackend(initial: Partial<FakeBackendData> = {}): {
   const data: FakeBackendData = {
     access: ADMIN_ACCESS,
     brands: [{ id: BRAND_ID, name: BRAND_NAME, is_connect_shopee: true }],
+    channels: { items: [] },
     board: { items: [] },
     playUrl: { session_id: '', is_live: false, play_url: '' },
     failures: {},
@@ -52,6 +53,7 @@ export function fakeBackend(initial: Partial<FakeBackendData> = {}): {
     if (failure) throw failure[1];
     if (pathname.endsWith('/auth/me/access')) return data.access;
     if (pathname.endsWith('/live-monitor/board')) return data.board;
+    if (pathname.endsWith('/live-qc/channels')) return data.channels;
     if (pathname.endsWith('/play_url')) return data.playUrl;
     if (pathname.endsWith('/brands')) return data.brands;
     throw new Error(`Unexpected backend request ${pathname}`);
@@ -59,7 +61,7 @@ export function fakeBackend(initial: Partial<FakeBackendData> = {}): {
   return { data, request };
 }
 
-/** Pushes the admin session of the fake backend, which also syncs its brands and board. */
+/** Pushes the admin session of the fake backend, which also syncs its brands, channels and board. */
 export async function loginToFakeBackend(app: NestFastifyApplication): Promise<void> {
   const response = await callApi(app, 'PUT', '/backend/session', ADMIN_SESSION);
   if (response.statusCode !== 200) {

@@ -1,6 +1,10 @@
-import { OmitType } from '@nestjs/swagger';
+import { Platform } from '../../../common/enums/platform.enum';
 
-import { CreateShopDto } from './create-shop.dto';
-
-/** Editable fields of a local shop; backend shops expose only `name`. */
-export class ShopConfigDto extends OmitType(CreateShopDto, ['cookie'] as const) {}
+/** Identity of a manual or brand TikTok channel; backend channels expose only `platform` and `name`. */
+export class ShopConfigDto {
+  platform: Platform;
+  username?: string;
+  name?: string;
+  user_id?: number;
+  shop_id?: number;
+}

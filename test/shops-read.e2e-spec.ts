@@ -1,34 +1,43 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { Logger } from '@nestjs/common';
 import { NestFastifyApplication } from '@nestjs/platform-fastify';
 
+import { ShopSource } from '../src/common/enums/shop-source.enum';
+import { channelsFile, shopeeRow, tiktokRow } from './helpers/channel-rows';
 import { createTestApp } from './helpers/create-test-app';
 import { createDataDir, missingDataDir, removeDataDir } from './helpers/data-dir';
+import { fakeBackend } from './helpers/fake-backend';
 import { callApi, expectError } from './helpers/http';
 
-const SHOPS_JSON = {
-  capture_seconds: 10,
-  shops: [
-    { platform: 'tiktok', username: 'unidry_official' },
-    { platform: 'shopee', name: 'nivea', shop_id: 61922582, user_id: 61924024, session_id: 4 },
-    { platform: 'shopee', name: 'Cửa hàng', user_id: '777' },
-    { platform: 'youtube', username: 'skipped' },
-    'not a shop',
-  ],
-};
+const BRAND_TIKTOK = tiktokRow('brand.live', {
+  source: ShopSource.BRAND_TIKTOK,
+  id: null,
+  name: 'Brand Live',
+});
+const CHANNELS = [
+  tiktokRow('unidry_official'),
+  shopeeRow(61924024, 'Nivea', { username: 'nivea_sc', shopee_shop_id: 61922582 }),
+  shopeeRow(777, ''),
+  BRAND_TIKTOK,
+];
 const COOKIES_JSON = { '61924024': 'SPC_SC_SESSION=fake' };
 
-describe('Shops read from shops.json (e2e)', () => {
+describe('Channels read from the cached channel list (e2e)', () => {
   const dirs: string[] = [];
   let app: NestFastifyApplication;
+  const backend = fakeBackend();
 
-  const start = async (files: Record<string, unknown>): Promise<void> => {
+  const start = async (files: Record<string, unknown>): Promise<string> => {
     const dataDir = await createDataDir(files);
     dirs.push(dataDir);
-    app = await createTestApp({ dataDir });
+    backend.request.mockClear();
+    app = await createTestApp({ dataDir, backendHttp: backend });
+    return dataDir;
   };
 
   afterEach(async () => {
+    jest.restoreAllMocks();
     await app.close();
   });
 
@@ -36,108 +45,116 @@ describe('Shops read from shops.json (e2e)', () => {
     await Promise.all(dirs.map(removeDataDir));
   });
 
-  it('lists the local shops in file order, and no backend channel without a backend login', async () => {
-    await start({ 'shops.json': SHOPS_JSON, 'shopee_cookies.json': COOKIES_JSON });
+  it('lists the cached channels in order, with their source, channel id and cookie state, and calls no backend', async () => {
+    await start({ 'channels.json': channelsFile(CHANNELS), 'shopee_cookies.json': COOKIES_JSON });
 
     const { items } = (await callApi(app, 'GET', '/shops')).json();
 
     expect(items).toEqual([
-      expect.objectContaining({ key: 'tiktok_unidry_official', label: 'unidry_official' }),
-      expect.objectContaining({ key: 'shopee_nivea', label: 'nivea', cookie_set: true }),
-      expect.objectContaining({ key: 'shopee_C_a_h_ng', label: 'Cửa hàng', cookie_set: false }),
+      expect.objectContaining({
+        key: 'tiktok_unidry_official',
+        label: 'unidry_official',
+        source: 'manual',
+        channel_id: 'id-unidry_official',
+        cookie_set: false,
+      }),
+      expect.objectContaining({
+        key: 'shopee_61924024',
+        label: 'Nivea',
+        source: 'manual',
+        channel_id: 'id-61924024',
+        cookie_set: true,
+      }),
+      expect.objectContaining({ key: 'shopee_777', label: '777', cookie_set: false }),
+      expect.objectContaining({
+        key: 'tiktok_brand_live',
+        label: 'Brand Live',
+        source: 'brand_tiktok',
+        channel_id: null,
+        cookie_set: false,
+      }),
     ]);
     expect(items[0]).toMatchObject({
       platform: 'tiktok',
-      source: 'local',
       status: 'not_checked',
       job_state: 'stopped',
       attempts: 0,
       reason_code: null,
       frame_url: null,
-      cookie_set: false,
     });
+    expect(items[0]).not.toHaveProperty('live_url');
+    expect(backend.request).not.toHaveBeenCalled();
   });
 
-  it('returns the editable config of a local shop without fields it does not know', async () => {
-    await start({ 'shops.json': SHOPS_JSON });
+  it('returns the identity of a manual row without a live_url', async () => {
+    await start({ 'channels.json': channelsFile(CHANNELS) });
 
-    const shopee = (await callApi(app, 'GET', '/shops/shopee_nivea')).json();
-    const digits = (await callApi(app, 'GET', '/shops/shopee_C_a_h_ng')).json();
+    const shopee = (await callApi(app, 'GET', '/shops/shopee_61924024')).json();
+    const tiktok = (await callApi(app, 'GET', '/shops/tiktok_brand_live')).json();
 
     expect(shopee).toMatchObject({ session: null, schedules: [], on_air_schedule_id: null });
     expect(shopee.config).toEqual({
       platform: 'shopee',
-      name: 'nivea',
+      username: 'nivea_sc',
+      name: 'Nivea',
       user_id: 61924024,
       shop_id: 61922582,
     });
-    expect(digits.config).toEqual({ platform: 'shopee', name: 'Cửa hàng', user_id: 777 });
+    expect(tiktok.config).toEqual({
+      platform: 'tiktok',
+      username: 'brand.live',
+      name: 'Brand Live',
+    });
   });
 
-  it('reads a file saved with a UTF-8 BOM', async () => {
-    const dataDir = await createDataDir({});
-    dirs.push(dataDir);
-    await writeFile(join(dataDir, 'shops.json'), `\uFEFF${JSON.stringify(SHOPS_JSON)}`, 'utf8');
-    app = await createTestApp({ dataDir });
+  it('does not read shops.json any more', async () => {
+    await start({ 'shops.json': { shops: [{ platform: 'tiktok', username: 'old' }] } });
 
-    const response = await callApi(app, 'GET', '/shops/tiktok_unidry_official');
-
-    expect(response.statusCode).toBe(200);
+    expect((await callApi(app, 'GET', '/shops')).json().items).toEqual([]);
   });
 
-  it('lists nothing when shops.json does not exist yet and there is no backend login', async () => {
+  it('lists nothing when channels.json does not exist yet and there is no backend login', async () => {
     app = await createTestApp({ dataDir: missingDataDir() });
 
     expect((await callApi(app, 'GET', '/shops')).json().items).toEqual([]);
   });
 
-  it('fails without guessing when shops.json is not valid JSON', async () => {
-    const dataDir = await createDataDir({});
-    dirs.push(dataDir);
-    await writeFile(join(dataDir, 'shops.json'), '{"shops": [', 'utf8');
-    app = await createTestApp({ dataDir });
-
-    const response = await callApi(app, 'GET', '/shops');
-
-    expectError(response, 500, 'SHOPS_FILE_UNREADABLE');
-    expect(response.json().detail).toContain('shops.json');
-  });
-
-  it('fails without guessing when shops.json holds a list instead of an object', async () => {
-    const dataDir = await createDataDir({ 'shops.json': [] });
-    dirs.push(dataDir);
-    app = await createTestApp({ dataDir });
-
-    expectError(await callApi(app, 'GET', '/shops'), 500, 'SHOPS_FILE_UNREADABLE');
-  });
-
   it.each([
-    ['an object', {}],
-    ['null', null],
-    ['a string', 'x'],
-  ])('fails without guessing when shops is %s instead of a list', async (_case, shops) => {
-    const dataDir = await createDataDir({ 'shops.json': { capture_seconds: 5, shops } });
-    dirs.push(dataDir);
-    app = await createTestApp({ dataDir });
-    const before = await readFile(join(dataDir, 'shops.json'), 'utf8');
+    ['not valid JSON', '{"items": ['],
+    ['a list instead of an object', '[]'],
+    ['without an owner', '{"items": []}'],
+  ])(
+    'reads a channels.json that is %s as empty, logs it once and never fails a read',
+    async (_case, text) => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const dataDir = await start({});
+      await app.close();
+      await writeFile(join(dataDir, 'channels.json'), text, 'utf8');
+      app = await createTestApp({ dataDir, backendHttp: backend });
 
-    expectError(await callApi(app, 'GET', '/shops'), 500, 'SHOPS_FILE_UNREADABLE');
-    expectError(
-      await callApi(app, 'POST', '/shops', { platform: 'tiktok', username: 'x' }),
-      500,
-      'SHOPS_FILE_UNREADABLE',
-    );
-    expect(await readFile(join(dataDir, 'shops.json'), 'utf8')).toBe(before);
+      const response = await callApi(app, 'GET', '/shops');
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json().items).toEqual([]);
+      const reads = warn.mock.calls.filter(([message]) =>
+        String(message).includes('channels.json'),
+      );
+      expect(reads).toHaveLength(1);
+    },
+  );
+
+  it('keeps listing channels while shopee_cookies.json cannot be read', async () => {
+    const dataDir = await start({ 'channels.json': channelsFile(CHANNELS) });
+    await writeFile(join(dataDir, 'shopee_cookies.json'), '{', 'utf8');
+
+    const { items } = (await callApi(app, 'GET', '/shops')).json();
+
+    expect(items).toHaveLength(4);
+    expect(items[1].cookie_set).toBe(false);
   });
 
-  it('treats a file without a shops key as no shops', async () => {
-    await start({ 'shops.json': { capture_seconds: 5 } });
-
-    expect((await callApi(app, 'GET', '/shops')).json().items).toEqual([]);
-  });
-
-  it('returns SHOP_NOT_FOUND for an entry it skips', async () => {
-    await start({ 'shops.json': SHOPS_JSON });
+  it('returns SHOP_NOT_FOUND for an unknown key', async () => {
+    await start({ 'channels.json': channelsFile(CHANNELS) });
 
     const response = await callApi(app, 'GET', '/shops/youtube_skipped');
 

@@ -8,6 +8,7 @@ import { createDataDir, readDataFile, removeDataDir } from './helpers/data-dir';
 import { hang } from './helpers/frame-grabs';
 import { callApi } from './helpers/http';
 import { pollUntil } from './helpers/poll-until';
+import { channelsFile, tiktokRow } from './helpers/channel-rows';
 
 const STREAM_RUN = {
   exitCode: 0,
@@ -24,12 +25,7 @@ describe('Monitor Livestream monitor (e2e)', () => {
   beforeEach(async () => {
     dataDir = await createDataDir({
       'mpv_layout.json': { detector: 'ffmpeg' },
-      'shops.json': {
-        shops: [
-          { platform: 'tiktok', username: 'one' },
-          { platform: 'tiktok', username: 'two' },
-        ],
-      },
+      'channels.json': channelsFile([tiktokRow('one'), tiktokRow('two')]),
     });
     app = await createTestApp({
       dataDir,
@@ -78,19 +74,14 @@ describe('Monitor Livestream monitor (e2e)', () => {
     });
   });
 
-  it('a rename moves the selection, so the channel is monitored under its new key', async () => {
-    await callApi(app, 'POST', '/monitor/start', { platforms: ['tiktok'], keys: ['tiktok_one'] });
+  it('stops a standalone job when a monitor update leaves its key out', async () => {
+    await callApi(app, 'POST', '/shops/tiktok_one/detection/start');
     await until((states) => running(states.tiktok_one));
 
-    const renamed = await callApi(app, 'PUT', '/shops/tiktok_one', { username: 'uno' });
-    await until((states) => running(states.tiktok_uno));
+    await callApi(app, 'POST', '/monitor/start', { platforms: ['tiktok'], keys: ['tiktok_two'] });
+    const states = await until((now) => !running(now.tiktok_one) && running(now.tiktok_two));
 
-    expect(renamed.json()).toMatchObject({ key: 'tiktok_uno' });
-    expect((await callApi(app, 'GET', '/monitor')).json().keys).toEqual(['tiktok_uno']);
-    expect(await jobStates()).toEqual({
-      tiktok_uno: expect.stringMatching(/^(retrying|checking_image)$/),
-      tiktok_two: 'stopped',
-    });
+    expect(states.tiktok_one).toBe('stopped');
   });
 });
 
@@ -108,7 +99,7 @@ describe('Monitor Livestream monitor restart (e2e)', () => {
   beforeEach(async () => {
     dataDir = await createDataDir({
       'mpv_layout.json': { detector: 'ffmpeg' },
-      'shops.json': { shops: [{ platform: 'tiktok', username: 'one' }] },
+      'channels.json': channelsFile([tiktokRow('one')]),
     });
   });
   afterEach(async () => {

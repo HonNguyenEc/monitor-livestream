@@ -1,13 +1,7 @@
 import { JsonResponse } from '../../../../common/http/get-json';
-import {
-  SESSION_ID,
-  SHARE_LINK,
-  SHORT_LINK,
-  TEST_COOKIE,
-  USER_ID,
-} from '../../../shopee/fixtures/seller-center.fixtures';
+import { SESSION_ID, TEST_COOKIE, USER_ID } from '../../../shopee/fixtures/seller-center.fixtures';
 
-export { SESSION_ID, SHARE_LINK, SHORT_LINK, TEST_COOKIE, USER_ID };
+export { SESSION_ID, TEST_COOKIE, USER_ID };
 
 export const STREAM_URL = 'https://example.invalid/live/stream.flv';
 export const SESSION_TITLE = 'Synthetic show';

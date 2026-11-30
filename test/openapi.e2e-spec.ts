@@ -17,6 +17,7 @@ const CONTRACT_PATHS = [
   '/shops/{key}/detection/start',
   '/shops/{key}/detection/stop',
   '/shops/{key}/frame',
+  '/shopee/seller-account',
   '/monitor',
   '/monitor/start',
   '/monitor/stop',
@@ -97,6 +98,11 @@ describe('OpenAPI document (e2e)', () => {
       'checking',
       'not_checked',
     ]);
+    expect(JSON.stringify(row.source)).toContain('#/components/schemas/ShopSource');
+    expect(document.components.schemas.ShopSource).toMatchObject({
+      enum: ['manual', 'brand_tiktok', 'backend'],
+    });
+    expect(row.channel_id.nullable).toBe(true);
     expect(row.message.nullable).toBe(true);
     expect(row.reason_code.nullable).toBe(true);
     expect(document.components.schemas.ReasonCode).toMatchObject({

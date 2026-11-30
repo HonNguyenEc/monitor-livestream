@@ -66,100 +66,6 @@
                 }
               }
             }
-          },
-          "500": {
-            "description": "SHOPS_FILE_UNREADABLE",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "shops"
-        ],
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      },
-      "post": {
-        "operationId": "ShopsController_create",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateShopDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShopDetailDto"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "BAD_REQUEST",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UNAUTHORIZED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "SHOP_ALREADY_EXISTS",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "SHOPS_FILE_UNREADABLE or COOKIES_FILE_UNREADABLE",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
           }
         },
         "tags": [
@@ -225,16 +131,6 @@
                 }
               }
             }
-          },
-          "500": {
-            "description": "SHOPS_FILE_UNREADABLE",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
           }
         },
         "tags": [
@@ -245,36 +141,29 @@
             "bearer": []
           }
         ]
-      },
-      "put": {
-        "operationId": "ShopsController_update",
-        "parameters": [
-          {
-            "name": "key",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+      }
+    },
+    "/api/v1/shopee/seller-account": {
+      "post": {
+        "operationId": "SellerAccountController_register",
+        "parameters": [],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UpdateShopDto"
+                "$ref": "#/components/schemas/SellerAccountRequestDto"
               }
             }
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ShopDetailDto"
+                  "$ref": "#/components/schemas/SellerAccountDto"
                 }
               }
             }
@@ -309,28 +198,18 @@
               }
             }
           },
-          "404": {
-            "description": "SHOP_NOT_FOUND",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "BACKEND_SHOP_READ_ONLY or SHOP_ALREADY_EXISTS",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
           "500": {
-            "description": "SHOPS_FILE_UNREADABLE or COOKIES_FILE_UNREADABLE",
+            "description": "COOKIES_FILE_UNREADABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "SELLER_CENTER_UNAVAILABLE",
             "content": {
               "application/json": {
                 "schema": {
@@ -341,83 +220,7 @@
           }
         },
         "tags": [
-          "shops"
-        ],
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      },
-      "delete": {
-        "operationId": "ShopsController_remove",
-        "parameters": [
-          {
-            "name": "key",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": ""
-          },
-          "401": {
-            "description": "UNAUTHORIZED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "SHOP_NOT_FOUND",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "BACKEND_SHOP_READ_ONLY",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "SHOPS_FILE_UNREADABLE",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "shops"
+          "shopee"
         ],
         "security": [
           {
@@ -691,16 +494,6 @@
                 }
               }
             }
-          },
-          "500": {
-            "description": "SHOPS_FILE_UNREADABLE",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
           }
         },
         "tags": [
@@ -815,16 +608,6 @@
           },
           "404": {
             "description": "SHOP_NOT_FOUND or FRAME_NOT_FOUND",
-            "content": {
-              "image/jpeg": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "SHOPS_FILE_UNREADABLE",
             "content": {
               "image/jpeg": {
                 "schema": {
@@ -1036,16 +819,6 @@
                 }
               }
             }
-          },
-          "500": {
-            "description": "SHOPS_FILE_UNREADABLE",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
           }
         },
         "tags": [
@@ -1112,7 +885,7 @@
             }
           },
           "500": {
-            "description": "SHOPS_FILE_UNREADABLE or LAYOUT_FILE_UNREADABLE",
+            "description": "LAYOUT_FILE_UNREADABLE",
             "content": {
               "application/json": {
                 "schema": {
@@ -1159,16 +932,6 @@
           },
           "403": {
             "description": "HOST_NOT_ALLOWED or ORIGIN_NOT_ALLOWED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "SHOPS_FILE_UNREADABLE",
             "content": {
               "application/json": {
                 "schema": {
@@ -1242,16 +1005,6 @@
               }
             }
           },
-          "500": {
-            "description": "SHOPS_FILE_UNREADABLE",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
           "502": {
             "description": "STREAM_UNAVAILABLE",
             "content": {
@@ -1310,6 +1063,14 @@
           "version"
         ]
       },
+      "ShopSource": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "brand_tiktok",
+          "backend"
+        ]
+      },
       "ReasonCode": {
         "type": "string",
         "enum": [
@@ -1342,6 +1103,13 @@
       "ShopRowDto": {
         "type": "object",
         "properties": {
+          "source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ShopSource"
+              }
+            ]
+          },
           "reason_code": {
             "nullable": true,
             "allOf": [
@@ -1371,12 +1139,10 @@
           "label": {
             "type": "string"
           },
-          "source": {
+          "channel_id": {
             "type": "string",
-            "enum": [
-              "local",
-              "backend"
-            ]
+            "nullable": true,
+            "description": "Id of the backend channel-table row (PATCH / DELETE /live-qc/channels/{id}); null for brand_tiktok and backend rows."
           },
           "status": {
             "type": "string",
@@ -1394,6 +1160,7 @@
             "enum": [
               "stopped",
               "retrying",
+              "waiting",
               "checking_image",
               "playing",
               "stopping",
@@ -1415,13 +1182,19 @@
             "type": "string",
             "nullable": true
           },
+          "next_check_at": {
+            "type": "string",
+            "nullable": true,
+            "description": "When the next attempt starts, while `job_state` is `waiting`; null otherwise."
+          },
           "frame_url": {
             "type": "string",
             "nullable": true,
-            "description": "Null until the first frame of this channel is captured; the same rule for local and backend channels."
+            "description": "Null until the first frame of this channel is captured; the same rule for every channel."
           },
           "cookie_set": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Manual Shopee rows: a Seller Center cookie is stored on this machine for the row's user id; false for every other row."
           },
           "title": {
             "type": "string",
@@ -1435,18 +1208,20 @@
           }
         },
         "required": [
+          "source",
           "reason_code",
           "live_kind",
           "key",
           "platform",
           "label",
-          "source",
+          "channel_id",
           "status",
           "job_state",
           "attempts",
           "message",
           "checked_at",
           "live_since",
+          "next_check_at",
           "frame_url",
           "cookie_set",
           "title",
@@ -1467,128 +1242,27 @@
           "items"
         ]
       },
-      "ErrorCode": {
-        "type": "string",
-        "enum": [
-          "SHOP_NOT_FOUND",
-          "SHOP_ALREADY_EXISTS",
-          "BACKEND_SHOP_READ_ONLY",
-          "FRAME_NOT_FOUND",
-          "NO_PLATFORM_SELECTED",
-          "BACKEND_NOT_CONNECTED",
-          "BACKEND_LOGIN_FAILED",
-          "BACKEND_SESSION_REJECTED",
-          "STREAM_UNAVAILABLE",
-          "SHOPS_FILE_UNREADABLE",
-          "COOKIES_FILE_UNREADABLE",
-          "LAYOUT_FILE_UNREADABLE",
-          "HOST_NOT_ALLOWED",
-          "ORIGIN_NOT_ALLOWED",
-          "UNAUTHORIZED",
-          "BAD_REQUEST",
-          "PAYMENT_REQUIRED",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "METHOD_NOT_ALLOWED",
-          "NOT_ACCEPTABLE",
-          "PROXY_AUTHENTICATION_REQUIRED",
-          "REQUEST_TIMEOUT",
-          "CONFLICT",
-          "GONE",
-          "LENGTH_REQUIRED",
-          "PRECONDITION_FAILED",
-          "PAYLOAD_TOO_LARGE",
-          "URI_TOO_LONG",
-          "UNSUPPORTED_MEDIA_TYPE",
-          "REQUESTED_RANGE_NOT_SATISFIABLE",
-          "EXPECTATION_FAILED",
-          "I_AM_A_TEAPOT",
-          "MISDIRECTED",
-          "UNPROCESSABLE_ENTITY",
-          "LOCKED",
-          "FAILED_DEPENDENCY",
-          "PRECONDITION_REQUIRED",
-          "TOO_MANY_REQUESTS",
-          "UNRECOVERABLE_ERROR",
-          "INTERNAL_SERVER_ERROR",
-          "NOT_IMPLEMENTED",
-          "BAD_GATEWAY",
-          "SERVICE_UNAVAILABLE",
-          "GATEWAY_TIMEOUT",
-          "HTTP_VERSION_NOT_SUPPORTED",
-          "INSUFFICIENT_STORAGE",
-          "LOOP_DETECTED"
-        ],
-        "description": "Stable machine-readable code, e.g. SHOP_NOT_FOUND."
-      },
-      "ErrorBodyDto": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "description": "Stable machine-readable code, e.g. SHOP_NOT_FOUND.",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ErrorCode"
-              }
-            ]
-          },
-          "message": {
-            "type": "string"
-          },
-          "request_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "message",
-          "request_id"
-        ]
-      },
-      "ErrorResponseDto": {
-        "type": "object",
-        "properties": {
-          "detail": {
-            "type": "string"
-          },
-          "error": {
-            "$ref": "#/components/schemas/ErrorBodyDto"
-          }
-        },
-        "required": [
-          "detail",
-          "error"
-        ]
-      },
       "ShopConfigDto": {
         "type": "object",
         "properties": {
           "platform": {
+            "type": "string",
             "enum": [
               "tiktok",
               "shopee"
-            ],
-            "type": "string"
+            ]
           },
           "username": {
-            "type": "string",
-            "description": "Required for TikTok shops."
+            "type": "string"
           },
           "name": {
             "type": "string"
           },
           "user_id": {
-            "type": "number",
-            "minimum": 1
+            "type": "number"
           },
           "shop_id": {
-            "type": "number",
-            "minimum": 1
-          },
-          "live_url": {
-            "type": "string",
-            "description": "TikTok: an http(s) URL. Shopee: an https URL on shopee.vn or shp.ee.",
-            "format": "uri"
+            "type": "number"
           }
         },
         "required": [
@@ -1694,6 +1368,13 @@
       "ShopDetailDto": {
         "type": "object",
         "properties": {
+          "source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ShopSource"
+              }
+            ]
+          },
           "reason_code": {
             "nullable": true,
             "allOf": [
@@ -1723,12 +1404,10 @@
           "label": {
             "type": "string"
           },
-          "source": {
-            "enum": [
-              "local",
-              "backend"
-            ],
-            "type": "string"
+          "channel_id": {
+            "type": "string",
+            "nullable": true,
+            "description": "Id of the backend channel-table row (PATCH / DELETE /live-qc/channels/{id}); null for brand_tiktok and backend rows."
           },
           "status": {
             "enum": [
@@ -1745,6 +1424,7 @@
             "enum": [
               "stopped",
               "retrying",
+              "waiting",
               "checking_image",
               "playing",
               "stopping",
@@ -1767,13 +1447,19 @@
             "type": "string",
             "nullable": true
           },
+          "next_check_at": {
+            "type": "string",
+            "nullable": true,
+            "description": "When the next attempt starts, while `job_state` is `waiting`; null otherwise."
+          },
           "frame_url": {
             "type": "string",
             "nullable": true,
-            "description": "Null until the first frame of this channel is captured; the same rule for local and backend channels."
+            "description": "Null until the first frame of this channel is captured; the same rule for every channel."
           },
           "cookie_set": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Manual Shopee rows: a Seller Center cookie is stored on this machine for the row's user id; false for every other row."
           },
           "title": {
             "type": "string",
@@ -1815,18 +1501,20 @@
           }
         },
         "required": [
+          "source",
           "reason_code",
           "live_kind",
           "key",
           "platform",
           "label",
-          "source",
+          "channel_id",
           "status",
           "job_state",
           "attempts",
           "message",
           "checked_at",
           "live_since",
+          "next_check_at",
           "frame_url",
           "cookie_set",
           "title",
@@ -1837,77 +1525,135 @@
           "on_air_schedule_id"
         ]
       },
-      "CreateShopDto": {
+      "ErrorCode": {
+        "type": "string",
+        "enum": [
+          "SHOP_NOT_FOUND",
+          "FRAME_NOT_FOUND",
+          "NO_PLATFORM_SELECTED",
+          "BACKEND_NOT_CONNECTED",
+          "BACKEND_LOGIN_FAILED",
+          "BACKEND_SESSION_REJECTED",
+          "STREAM_UNAVAILABLE",
+          "SELLER_CENTER_UNAVAILABLE",
+          "COOKIES_FILE_UNREADABLE",
+          "LAYOUT_FILE_UNREADABLE",
+          "HOST_NOT_ALLOWED",
+          "ORIGIN_NOT_ALLOWED",
+          "UNAUTHORIZED",
+          "BAD_REQUEST",
+          "PAYMENT_REQUIRED",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "METHOD_NOT_ALLOWED",
+          "NOT_ACCEPTABLE",
+          "PROXY_AUTHENTICATION_REQUIRED",
+          "REQUEST_TIMEOUT",
+          "CONFLICT",
+          "GONE",
+          "LENGTH_REQUIRED",
+          "PRECONDITION_FAILED",
+          "PAYLOAD_TOO_LARGE",
+          "URI_TOO_LONG",
+          "UNSUPPORTED_MEDIA_TYPE",
+          "REQUESTED_RANGE_NOT_SATISFIABLE",
+          "EXPECTATION_FAILED",
+          "I_AM_A_TEAPOT",
+          "MISDIRECTED",
+          "UNPROCESSABLE_ENTITY",
+          "LOCKED",
+          "FAILED_DEPENDENCY",
+          "PRECONDITION_REQUIRED",
+          "TOO_MANY_REQUESTS",
+          "UNRECOVERABLE_ERROR",
+          "INTERNAL_SERVER_ERROR",
+          "NOT_IMPLEMENTED",
+          "BAD_GATEWAY",
+          "SERVICE_UNAVAILABLE",
+          "GATEWAY_TIMEOUT",
+          "HTTP_VERSION_NOT_SUPPORTED",
+          "INSUFFICIENT_STORAGE",
+          "LOOP_DETECTED"
+        ],
+        "description": "Stable machine-readable code, e.g. SHOP_NOT_FOUND."
+      },
+      "ErrorBodyDto": {
         "type": "object",
         "properties": {
-          "platform": {
-            "type": "string",
-            "enum": [
-              "tiktok",
-              "shopee"
+          "code": {
+            "description": "Stable machine-readable code, e.g. SHOP_NOT_FOUND.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorCode"
+              }
             ]
           },
-          "username": {
-            "type": "string",
-            "description": "Required for TikTok shops."
-          },
-          "name": {
+          "message": {
             "type": "string"
           },
-          "user_id": {
-            "type": "number",
-            "minimum": 1
-          },
-          "shop_id": {
-            "type": "number",
-            "minimum": 1
-          },
-          "live_url": {
-            "type": "string",
-            "description": "TikTok: an http(s) URL. Shopee: an https URL on shopee.vn or shp.ee.",
-            "format": "uri"
-          },
-          "cookie": {
-            "type": "string",
-            "description": "Raw `cookie` header of a banhang.shopee.vn request, required for Shopee shops."
+          "request_id": {
+            "type": "string"
           }
         },
         "required": [
-          "platform"
+          "code",
+          "message",
+          "request_id"
         ]
       },
-      "UpdateShopDto": {
+      "ErrorResponseDto": {
         "type": "object",
         "properties": {
-          "username": {
-            "type": "string",
-            "description": "TikTok shops only. Cannot be cleared."
+          "detail": {
+            "type": "string"
           },
-          "name": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorBodyDto"
+          }
+        },
+        "required": [
+          "detail",
+          "error"
+        ]
+      },
+      "SellerAccountRequestDto": {
+        "type": "object",
+        "properties": {
+          "cookie": {
             "type": "string",
-            "nullable": true
-          },
+            "description": "Raw `cookie` header of a banhang.shopee.vn request, or just `SPC_SC_SESSION=<value>`.",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "cookie"
+        ]
+      },
+      "SellerAccountDto": {
+        "type": "object",
+        "properties": {
           "user_id": {
-            "type": "number",
-            "nullable": true,
-            "minimum": 1
+            "type": "number"
           },
           "shop_id": {
             "type": "number",
-            "nullable": true,
-            "minimum": 1
+            "nullable": true
           },
-          "live_url": {
+          "username": {
             "type": "string",
-            "nullable": true,
-            "description": "TikTok: an http(s) URL. Shopee: an https URL on shopee.vn or shp.ee.",
-            "format": "uri"
+            "description": "Seller Center username."
           },
-          "cookie": {
+          "name": {
             "type": "string",
-            "description": "Raw `cookie` header of a banhang.shopee.vn request, Shopee shops only. Omit it to keep the stored cookie."
+            "description": "The Seller Center username, else the user id as text."
           }
-        }
+        },
+        "required": [
+          "user_id",
+          "shop_id",
+          "username",
+          "name"
+        ]
       },
       "BackendStatusDto": {
         "type": "object",
@@ -2004,6 +1750,7 @@
             "enum": [
               "stopped",
               "retrying",
+              "waiting",
               "checking_image",
               "playing",
               "stopping",

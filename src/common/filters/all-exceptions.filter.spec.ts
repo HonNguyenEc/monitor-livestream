@@ -31,28 +31,30 @@ function capture(exception: unknown): { status: number; body: Record<string, unk
 describe('AllExceptionsFilter', () => {
   it('keeps the domain code and message', () => {
     const { status, body } = capture(
-      new DomainException(ErrorCode.BACKEND_SHOP_READ_ONLY, 'Read-only shop'),
+      new DomainException(ErrorCode.SELLER_CENTER_UNAVAILABLE, 'Seller Center down'),
     );
 
-    expect(status).toBe(HttpStatus.CONFLICT);
+    expect(status).toBe(HttpStatus.BAD_GATEWAY);
     expect(body).toEqual({
-      detail: 'Read-only shop',
-      error: { code: 'BACKEND_SHOP_READ_ONLY', message: 'Read-only shop', request_id: REQUEST_ID },
+      detail: 'Seller Center down',
+      error: {
+        code: 'SELLER_CENTER_UNAVAILABLE',
+        message: 'Seller Center down',
+        request_id: REQUEST_ID,
+      },
     });
   });
 
   // Mirrors the Errors table of docs/contract/live-qc-api.md.
   const CONTRACT_STATUS: Record<ErrorCode, HttpStatus> = {
     SHOP_NOT_FOUND: HttpStatus.NOT_FOUND,
-    SHOP_ALREADY_EXISTS: HttpStatus.CONFLICT,
-    BACKEND_SHOP_READ_ONLY: HttpStatus.CONFLICT,
     FRAME_NOT_FOUND: HttpStatus.NOT_FOUND,
     NO_PLATFORM_SELECTED: HttpStatus.BAD_REQUEST,
     BACKEND_NOT_CONNECTED: HttpStatus.BAD_REQUEST,
     BACKEND_LOGIN_FAILED: HttpStatus.BAD_REQUEST,
     BACKEND_SESSION_REJECTED: HttpStatus.BAD_REQUEST,
     STREAM_UNAVAILABLE: HttpStatus.BAD_GATEWAY,
-    SHOPS_FILE_UNREADABLE: HttpStatus.INTERNAL_SERVER_ERROR,
+    SELLER_CENTER_UNAVAILABLE: HttpStatus.BAD_GATEWAY,
     COOKIES_FILE_UNREADABLE: HttpStatus.INTERNAL_SERVER_ERROR,
     LAYOUT_FILE_UNREADABLE: HttpStatus.INTERNAL_SERVER_ERROR,
     HOST_NOT_ALLOWED: HttpStatus.FORBIDDEN,

@@ -5,15 +5,14 @@ import { Platform } from '../../../common/enums/platform.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { DetectionStateStore } from '../../detection-state';
 import { Channel } from '../../shops';
-import { BRAND_ID_FIELD } from '../../shops/constants/shop-fields.constants';
-import { StoredShop } from '../../shops/models/stored-shop.model';
-import { toChannel } from '../../shops/utils/channel';
+import { fromBrand } from '../../shops/utils/channel';
 import { layoutTiles } from './layout-tiles';
 
 const channel = (key: string): Channel => ({
   key,
   platform: Platform.TIKTOK,
-  source: ShopSource.LOCAL,
+  source: ShopSource.MANUAL,
+  channelId: null,
   label: `label ${key}`,
 });
 const channels = ['a', 'b', 'c', 'd'].map(channel);
@@ -68,7 +67,7 @@ describe('layoutTiles', () => {
     job('b', LiveStatus.LIVE);
     store.update('a', { title: 'Lix Livestream 23.11' });
     store.update('b', { title: 'Lix Livestream 23.11' });
-    const scheduled = { ...channel('a'), source: ShopSource.BACKEND, brandId: 'on-air' };
+    const scheduled = { ...channel('a'), source: ShopSource.BACKEND, scheduleBrandId: 'on-air' };
 
     const tiles = layoutTiles([scheduled, channel('b')], store, backend);
 
@@ -79,20 +78,22 @@ describe('layoutTiles', () => {
   });
 
   it('identifies a backend channel by the same brand id as its row', () => {
-    const shop: StoredShop = {
-      key: 'shopee_api_x',
-      platform: Platform.SHOPEE,
-      source: ShopSource.BACKEND,
-      record: { [BRAND_ID_FIELD]: 'on-air' },
-      index: -1,
-    };
+    const shop = fromBrand({ id: 'on-air', name: 'Brand' });
     job(shop.key, LiveStatus.LIVE);
 
-    expect(toChannel(shop).brandId).toBe('on-air');
-    expect(layoutTiles([toChannel(shop)], store, backend)[0]).toMatchObject({
+    expect(layoutTiles([shop], store, backend)[0]).toMatchObject({
       live_kind: 'ai',
       live_kind_by: 'schedule',
     });
-    expect(toChannel({ ...shop, record: {} }).brandId).toBeUndefined();
+  });
+
+  it('decides the live kind of a manual row with a brand by the brand schedule', () => {
+    const manual = { ...channel('a'), scheduleBrandId: 'on-air' };
+    job('a', LiveStatus.LIVE);
+
+    expect(layoutTiles([manual], store, backend)[0]).toMatchObject({
+      live_kind: 'ai',
+      live_kind_by: 'schedule',
+    });
   });
 });

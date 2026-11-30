@@ -84,7 +84,7 @@ Code nằm trong [../src/](../src/). Quy ước chung:
 
 - Mỗi module có `index.ts`; module khác chỉ import qua file này.
 - Phân lớp controller → service → repository. Controller không chứa logic nghiệp vụ.
-- **Leaf module** (`detection-state`, `settings`, `processes`, `shopee`) không import module tính năng nào khác. Khi tầng dưới cần kích hoạt hành vi ở tầng trên thì dùng port: `DetectionControl` nằm trong `detection-state`, `detection` đăng ký hàm stop vào đó, còn `shops` gọi nó khi xoá hoặc đổi tên kênh.
+- **Leaf module** (`detection-state`, `settings`, `processes`, `shopee`) không import module tính năng nào khác. Tầng dưới không gọi lên tầng trên; trạng thái dùng chung nằm ở leaf module.
 - Lỗi nghiệp vụ là `DomainException` có mã ổn định; một bảng duy nhất ánh xạ mã sang HTTP status.
 
 ### 3.1 `src/modules/`
@@ -93,13 +93,13 @@ Code nằm trong [../src/](../src/). Quy ước chung:
 | --- | --- |
 | [`auth`](../src/modules/auth/) | Mã truy cập của service trong `access_token.json` (`AccessTokenRepository`), guard toàn cục đòi `Authorization: Bearer <token>` cho mọi route dưới `/api/v1` trừ `GET /health` (`AccessTokenGuard`, `401 UNAUTHORIZED`), trang ghép nối `GET /pair` (`PairController`, `PairPageService`). |
 | [`health`](../src/modules/health/) | `GET /health` trả `{product: "live-qc", status, version}`. Admin dùng nó để biết service có chạy không, có đúng chương trình không, và có cần cập nhật không. |
-| [`shops`](../src/modules/shops/) | Kênh local trong `shops.json` và cookie Seller Center trong `shopee_cookies.json`: đọc, thêm, sửa, xoá; quy tắc key/label giống bản Python; kiểm tra field theo nền tảng (`ShopFieldsValidator`). Gộp thêm kênh backend vào danh sách. `ChannelDirectory` là read model mà các module khác dùng để đọc kênh và dựng resolve request. |
-| [`shopee`](../src/modules/shopee/) | Leaf. `SellerCenterClient` (kiểm tra login bằng cookie, `sessionInfo`, tra phiên đang live), allow-list link Shopee (`shopee.vn`, `shp.ee`), quy tắc cookie, quy tắc "Seller Center đang lỗi" khác với "cookie bị từ chối". |
+| [`shops`](../src/modules/shops/) | Danh sách kênh (chỉ đọc) gộp từ bảng kênh của backend (kênh `manual` và TikTok của brand, lấy từ cache `channels.json`) và các brand Shopee Open API; cookie Seller Center trong `shopee_cookies.json` qua `POST /shopee/seller-account` (`SellerAccountService`). Không còn ghi kênh nào, `shops.json` không còn được đọc. `ChannelDirectory` là read model mà các module khác dùng để đọc kênh và dựng resolve request. |
+| [`shopee`](../src/modules/shopee/) | Leaf. `SellerCenterClient` (kiểm tra login bằng cookie, `sessionInfo`, tra phiên đang live), quy tắc cookie, quy tắc "Seller Center đang lỗi" khác với "cookie bị từ chối". |
 | [`backend`](../src/modules/backend/) | Nhận phiên livestream-backend mà admin đẩy sang (kiểm tra bằng `/auth/me/access`), refresh token, lưu `backend_session.json`, vòng đồng bộ brands và board, trạng thái đã che (`BackendStatus`). `BackendLoginState` giữ "epoch" của phiên (đổi khi có phiên đầu tiên, đổi tài khoản, xoá phiên hoặc refresh bị từ chối; token mới của cùng tài khoản không đổi epoch). `BackendPlayUrlGateway` là cổng gọi `play_url`. |
 | [`resolvers`](../src/modules/resolvers/) | Kênh → URL stream. `ResolverService` chọn resolver theo kênh: `TikTokResolver` (room API, fallback yt-dlp), `ShopeeSellerCenterResolver`, `BackendPlayUrlResolver` (có cache). `ResolveDeadline` cho mỗi lần resolve một ngân sách thời gian chung; resolve có thể huỷ bằng signal. |
 | [`players`](../src/modules/players/) | Tìm mpv (`PlayerLocator`, cùng thứ tự tìm với bản Python, bản bundled đứng đầu), đọc khoá Uninstall trong registry (`UninstallRegistry`), dựng tham số dòng lệnh mpv, client JSON IPC qua named pipe (`MpvIpcClient`). |
 | [`processes`](../src/modules/processes/) | Leaf. `ChildProcessRegistry` khởi chạy và theo dõi tiến trình con sống lâu, ghi danh sách vào `runtime/children.json`, kill khi tắt service, dọn tiến trình mồ côi sau khi bind cổng. `ToolLocator` tìm FFmpeg và yt-dlp. |
-| [`detection-state`](../src/modules/detection-state/) | Leaf. `DetectionStateStore` giữ snapshot phát hiện của từng kênh trong bộ nhớ; `DetectionControl` là port stop/rename. |
+| [`detection-state`](../src/modules/detection-state/) | Leaf. `DetectionStateStore` giữ snapshot phát hiện của từng kênh trong bộ nhớ |
 | [`detection`](../src/modules/detection/) | Job phát hiện live cho từng kênh: `DetectionJobManager`, `DetectionJob`, detector `MpvFrameDetector` và `FfmpegFrameDetector`, quy tắc verdict, cookie parking, `StreamRefresher` (resolve lại cho live wall). Route `detection/start`, `detection/stop`, `frame`. |
 | [`monitor`](../src/modules/monitor/) | `MonitorSupervisor`: giữ đúng một job cho mỗi kênh được chọn (theo nền tảng và danh sách key). Route `/monitor`. |
 | [`settings`](../src/modules/settings/) | Leaf. `LayoutSettingsStore` đọc/ghi `mpv_layout.json` theo định dạng, giá trị mặc định và cách kẹp giá trị của bản Python. |
@@ -169,29 +169,13 @@ sequenceDiagram
   Svc-->>Admin: {product: "live-qc", status: "ok", version}
 ```
 
-### 4.2 Thêm và sửa kênh local
+### 4.2 Kênh và cookie Seller Center
 
-Kênh local nằm trong `shops.json`, mỗi máy có danh sách riêng.
+Danh sách kênh là hợp của ba nguồn: kênh `manual` và kênh TikTok của brand (`brand_tiktok`) từ `GET /live-qc/channels` của backend, và các brand Shopee Open API (`backend`). Service không tạo, sửa hay xoá kênh nào; `POST/PUT/DELETE /shops` đã bỏ, admin quản lý kênh trên backend.
 
-**TikTok:**
-
-1. `POST /shops` với `{platform: "tiktok", username}` (dấu `@` ở đầu bị bỏ), có thể kèm `live_url` là URL http(s) bất kỳ.
-2. Key sinh từ username, nên đổi username nghĩa là đổi key. Trùng key với kênh khác thì trả `409 SHOP_ALREADY_EXISTS`.
-3. Service ghi `shops.json` theo đúng định dạng của bản Python (thứ tự field, thụt lề, line ending), giữ nguyên các field nó không quản lý.
-
-**Shopee (cookie Seller Center):**
-
-1. Operator dán header `cookie` của một request bất kỳ tới `banhang.shopee.vn`. Service chỉ giữ `SPC_SC_SESSION`. Giá trị có ký tự ngoài ASCII in được thì trả `400`, và thông báo lỗi không lặp lại giá trị cookie.
-2. Trước khi lưu bất cứ thứ gì, service kiểm tra cookie bằng `GET https://banhang.shopee.vn/api/v2/login/`:
-   - cookie bị từ chối → `400 BAD_REQUEST`, `detail` nói cookie bị từ chối;
-   - Seller Center không trả lời được (lỗi mạng, timeout, 5xx, 429, hoặc 200 mà body không phải JSON) → vẫn là `400`, nhưng `detail` nói Seller Center không liên lạc được. Không coi đây là cookie sai.
-3. Login thành công thì điền `user_id`, `shop_id`; `name` mặc định là username Seller Center, nếu không có thì dùng `user_id`. Nếu người dùng tự nhập `user_id` thì nó phải khớp với kết quả login.
-4. Cookie lưu trong `shopee_cookies.json` theo `user_id`. API không bao giờ trả cookie ra, chỉ có cờ `cookie_set`.
-5. `live_url` của Shopee chỉ nhận https trên `shopee.vn` hoặc `shp.ee` (kể cả subdomain), cùng allow-list mà resolver dùng.
-6. Sửa kênh (`PUT /shops/:key`): field bỏ trống thì giữ nguyên, `null` thì xoá field tuỳ chọn, chuỗi rỗng `''` bị từ chối. Không gửi `cookie` thì giữ cookie đang lưu. Cookie không còn kênh nào dùng sẽ bị xoá.
-7. Xoá hoặc đổi tên kênh sẽ dừng job của key cũ và kill player của nó **trước khi** request trả lời (qua port `DetectionControl`).
-
-Kênh backend (`source: "backend"`) chỉ đọc: sửa hoặc xoá trả `409 BACKEND_SHOP_READ_ONLY`.
+- **Key:** TikTok `tiktok_<username>`, kênh Shopee `manual` `shopee_<shopee_user_id>`, brand Shopee Open API giữ `shopee_api_<hash>`. Hai dòng `brand_tiktok` trùng username thì dòng đầu thắng, dòng sau không được liệt kê và log một lần.
+- **Cache `channels.json`:** danh sách tốt gần nhất cùng `user_id` chủ sở hữu, ghi nguyên tử mỗi lần đọc thành công. Service nạp nó khi khởi động nên monitor chạy lại được trước khi admin đẩy phiên và khi backend không với tới. Quên phiên, phiên hết hạn, refresh bị từ chối, đăng nhập lại cùng tài khoản hay một lần sync lỗi đều giữ danh sách. Đẩy phiên của `user_id` khác chủ cache thì xoá danh sách ngay (trong bộ nhớ và file) cho tới khi sync của tài khoản mới thành công; trong lúc đó danh sách rỗng không làm monitor dừng job nào. File không đọc được coi như rỗng và log một lần.
+- **Cookie Shopee:** `POST /shopee/seller-account` với `{cookie}` (tối đa 4096 ký tự). Service chỉ giữ `SPC_SC_SESSION`, kiểm tra bằng `GET https://banhang.shopee.vn/api/v2/login/`, lưu vào `shopee_cookies.json` theo `user_id` (thay cookie cũ của cùng `user_id`) rồi trả `{user_id, shop_id, username, name}`. Cookie bị từ chối hoặc sai định dạng → `400 BAD_REQUEST`; Seller Center không trả lời được (mạng, timeout, 5xx, 429, 200 không phải JSON) → `502 SELLER_CENTER_UNAVAILABLE`; `shopee_cookies.json` không đọc được → `500 COOKIES_FILE_UNREADABLE`. Cookie không bao giờ được log, trả ra hay gửi sang backend. Resolver Seller Center tìm cookie theo `shopee_user_id` của kênh `manual`.
 
 ### 4.3 Đồng bộ với livestream-backend
 
@@ -199,7 +183,8 @@ Kênh backend (`source: "backend"`) chỉ đọc: sửa hoặc xoá trả `409 B
 2. Service kiểm tra access token bằng `GET <AUTO_LIVES_BACKEND_URL>/api/v1/auth/me/access`. Backend trả `401`/`403` thì service trả `400 BACKEND_SESSION_REJECTED`; backend không trả lời, trả lỗi khác, địa chỉ backend sai hoặc là `http://` tới máy khác thì `400 BACKEND_LOGIN_FAILED`. Hai trường hợp này đều giữ nguyên phiên đang có. Mọi vai trò (`super_admin`, `admin`, `shop`) đều được nhận: backend tự lọc `/brands`, `/live-monitor/board` và `play_url` theo shop của tài khoản, nên mỗi tài khoản chỉ thấy kênh của mình. Cặp token và gợi ý hiển thị lưu vào `backend_session.json` cùng địa chỉ backend; một phiên lưu cho backend khác sẽ bị bỏ qua.
 3. Cùng cặp token với phiên hiện tại thì không làm gì, không gọi backend. Cùng `user_id` thì chỉ thay token: không sync lại, không restart job. Khác `user_id` (hoặc chưa có phiên) là đổi tài khoản: tạo **login epoch** mới, bỏ kênh backend của tài khoản trước rồi sync ngay. Job của kênh backend thuộc về epoch mà nó được khởi động; khi epoch đổi (xoá phiên, đổi tài khoản, refresh bị từ chối), job đó tự dừng trong vòng 30 s.
 4. Vòng đồng bộ chạy mỗi 30 s và quyết định có cần đọc không:
-   - `GET /api/v1/brands` mỗi 10 phút. Brand có `is_connect_shopee` thành kênh backend với key `shopee_api_<10 ký tự hex đầu của sha1(brand_id)>`, label là tên brand. Các kênh này chỉ nằm trong bộ nhớ, không bao giờ ghi vào `shops.json`;
+   - `GET /api/v1/brands` mỗi 10 phút. Brand có `is_connect_shopee` thành kênh backend với key `shopee_api_<10 ký tự hex đầu của sha1(brand_id)>`, label là tên brand. Các kênh này chỉ nằm trong bộ nhớ;
+   - `GET /api/v1/live-qc/channels` cùng lúc với brands (cùng chu kỳ 10 phút): kênh `manual` và `brand_tiktok`, lưu vào cache `channels.json` (mục 4.2);
    - `GET /api/v1/live-monitor/board?date=<hôm nay>` mỗi 2 phút, và ngay khi sang ngày mới. Kết quả là lịch live hôm nay của từng brand.
 5. Gặp `401` thì service gọi `/auth/refresh` rồi thử lại. Lần thử đầu, thời gian chờ refresh và lần thử lại dùng chung ngân sách 25 s. Admin và service refresh cùng một refresh token độc lập với nhau (backend không thu hồi token khi refresh). Refresh bị từ chối (user đăng xuất trên web, đổi mật khẩu hoặc bị khoá) thì phiên kết thúc: `connected: false`, `error` báo phiên đăng nhập admin đã kết thúc và cần mở trang admin để kết nối lại. Kênh backend biến khỏi danh sách và job của chúng dừng, không thử lại liên tục; lần đẩy phiên kế tiếp đưa chúng trở lại.
 6. Đọc thất bại thì giữ danh sách tốt gần nhất, `error` mang lý do đã che, lần thử sau chờ 60 s, rồi gấp đôi dần tới tối đa 600 s (`Retry-After` của backend thay cho mốc 60 s nếu có, vẫn bị giới hạn ở 600 s).
@@ -218,7 +203,7 @@ Mỗi lần resolve có một ngân sách (mặc định 25 s) dùng chung cho m
 
 **Shopee qua cookie** ([../src/modules/resolvers/shopee/](../src/modules/resolvers/shopee/)):
 
-1. Lấy session id: từ `live_url` dạng share link (theo redirect bằng tay, kiểm tra allow-list ở từng bước), nếu không có thì tra `https://live.shopee.vn/api/v1/shop_page/live/ongoing?uid=<user_id>`.
+1. Lấy session id bằng `https://live.shopee.vn/api/v1/shop_page/live/ongoing?uid=<user_id>` (`user_id` là `shopee_user_id` của kênh).
 2. Gọi `https://banhang.shopee.vn/api/supply/lm/sellercenter/realtime/dashboard/sessionInfo?sessionId=<id>` kèm cookie, nhận `sessionStreamingUrl`: một URL FLV đã ký, có hạn dùng. URL được lấy mới ở mỗi lần resolve; mpv/FFmpeg đọc nó mà không cần cookie.
 3. Một tài khoản Seller Center chỉ thấy phiên của shop mình (`seller_center_no_access`).
 
@@ -358,7 +343,7 @@ sequenceDiagram
 4. Job do operator bật tay mà thuộc phạm vi đã chọn sẽ được monitor "nhận nuôi". Job ngoài phạm vi thì không bị đụng tới.
 5. Job tự kết thúc (`error`) hoặc bị dừng tay sẽ không được khởi động lại cho tới khi kênh rời khỏi phạm vi rồi quay lại, hoặc monitor được start lại.
 6. Đổi tên một kênh có trong danh sách `keys` thì danh sách chuyển sang key mới.
-7. Không đọc được `shops.json` thì bỏ qua lượt đó, không dừng job nào.
+7. Danh sách kênh rỗng chỉ vì chưa sync thành công sau khi đổi tài khoản thì không dừng job nào cho tới khi sync đó xong.
 8. Lựa chọn chỉ nằm trong bộ nhớ: restart service là hết monitor.
 
 ### 4.7 Live wall
@@ -381,8 +366,8 @@ sequenceDiagram
 | Trang | Route | API của service |
 | --- | --- | --- |
 | Danh sách kênh, lọc, bật/tắt monitor | `/dashboard/live-qc/channels` | `GET /shops`, `GET /monitor`, `POST /monitor/start\|stop` |
-| Chi tiết kênh (tổng quan, phiên và lịch, cấu hình) | `/dashboard/live-qc/channels/:key` | `GET/PUT/DELETE /shops/:key`, `detection/start\|stop`, `frame` |
-| Thêm kênh | `/dashboard/live-qc/channels/new` | `POST /shops` |
+| Chi tiết kênh (tổng quan, phiên và lịch, cấu hình) | `/dashboard/live-qc/channels/:key` | `GET /shops/:key`, `detection/start\|stop`, `frame`; backend `PATCH/DELETE /live-qc/channels/{id}`; `POST /shopee/seller-account` |
+| Thêm kênh | `/dashboard/live-qc/channels/new` | `POST /shopee/seller-account` rồi backend `POST /live-qc/channels` |
 | Live wall | `/dashboard/live-qc/wall` | `GET /wall`, `POST /wall/:key/refresh` |
 | Cài đặt | `/dashboard/live-qc/settings` | `GET/PUT /settings/layout` |
 | Kết nối backend | `/dashboard/live-qc/connection` | `GET /backend/status`, `POST /backend/sync`; `PUT`/`DELETE /backend/session` chạy từ luồng đăng nhập của admin |
@@ -403,12 +388,12 @@ Mỗi trang poll đúng phần mình hiển thị, mặc định 5 s; banner hea
 Thư mục dữ liệu do `resolveDataDir()` quyết định:
 
 - Bản cài đặt: `%LOCALAPPDATA%\LiveQC\data`.
-- Chạy từ source: thư mục gốc repo. Ở đây `shops.json` được git theo dõi, các file khác bị git-ignore. Test luôn dùng thư mục tạm qua token `DATA_DIR`, không bao giờ đụng vào `shops.json` thật.
+- Chạy từ source: thư mục gốc repo. Các file dữ liệu của service bị git-ignore (`shops.json` còn lại là của bản Python, service không đọc). Test luôn dùng thư mục tạm qua token `DATA_DIR`.
 
 ```
 <data>/
 ├── .env                    # QC_PORT, ALLOWED_ORIGINS, AUTO_LIVES_BACKEND_URL (tuỳ chọn)
-├── shops.json              # kênh local (định dạng Python, thụt lề 4)
+├── channels.json           # cache danh sách kênh của backend và user_id chủ cache
 ├── shopee_cookies.json     # BÍ MẬT: SPC_SC_SESSION theo user_id
 ├── backend_session.json    # BÍ MẬT: địa chỉ backend, cặp token admin đẩy sang, user_id, role, gợi ý email/tên
 ├── access_token.json       # BÍ MẬT: mã truy cập của service ({"token": "..."}), admin ghép nối để nhận
@@ -426,7 +411,7 @@ Thư mục dữ liệu do `resolveDataDir()` quyết định:
 Những điểm cần nhớ:
 
 - **Bí mật:** `shopee_cookies.json`, `backend_session.json`, `access_token.json`, và `.env` nếu có. Không commit, không log, không đưa vào tài liệu hay vault. Service không bao giờ nhận mật khẩu backend.
-- **Không bao giờ ghi đè file không đọc được.** `shops.json`, `shopee_cookies.json` hoặc `mpv_layout.json` bị khoá hoặc hỏng thì route liên quan trả `500 *_FILE_UNREADABLE` và file giữ nguyên. Nếu `children.json` không đọc được thì nó bị đổi tên sang `.unreadable`, và không lần ghi nào thay nó cho tới khi đổi tên thành công.
+- **Không bao giờ ghi đè file không đọc được.** `shopee_cookies.json` hoặc `mpv_layout.json` bị khoá hoặc hỏng thì route liên quan trả `500 *_FILE_UNREADABLE` và file giữ nguyên (`channels.json` hỏng thì coi như rỗng, lần sync thành công kế tiếp ghi đè). Nếu `children.json` không đọc được thì nó bị đổi tên sang `.unreadable`, và không lần ghi nào thay nó cho tới khi đổi tên thành công.
 - **Ghi nguyên tử:** ghi vào file tạm, flush, rồi rename; thử lại tối đa 5 lần, mỗi lần cách 50 ms, khi Windows báo `EPERM`/`EBUSY`/`EACCES`.
 - **Tương thích với bản Python:** trong giai đoạn chạy song song, cả hai cùng đọc các file gốc nên service ghi đúng định dạng Python (tên và thứ tự field, thụt lề, UTF-8 không escape, line ending của hệ điều hành).
 - **Kênh backend không bao giờ ghi ra file**; chúng chỉ tồn tại trong bộ nhớ khi còn phiên.
@@ -534,8 +519,7 @@ Mọi thứ còn lại trong phần detection đều giống bản Python (`live
 - **Exception bất ngờ** không giết job: job ghi `unknown` / `internal_error` rồi thử tiếp với backoff 30 s, 60 s. Trong Python, lỗi trong lúc resolve được bắt và job thử lại bình thường, còn lỗi ở chỗ khác làm thread của job chết; backoff 30 s, 60 s là hành vi mới.
 - **Cookie parking:** lỗi cookie 2 lần thì đợi cookie đổi (kiểm tra mỗi 5 s). Python thử lại mỗi 15 s.
 - **Dừng job thì xoá frame.** Python giữ lại frame.
-- **`shops.json` không đọc được** khi job đang chạy thì bỏ qua lần thử đó, không ghi verdict.
-- **Monitor:** chỉ nghỉ 2 s giữa các lần start (không nghỉ sau lần cuối) và theo kênh khi kênh đổi tên.
+- **Monitor:** chỉ nghỉ 2 s giữa các lần start (không nghỉ sau lần cuối).
 - **`POST /monitor/start` với `keys: []`** theo dõi 0 kênh; Python trả 400 "Chưa chọn kênh nào".
 - **`POST /backend/sync` lỗi** trả `200` kèm `error`; Python trả 502.
 - **`live_only`** chỉ liệt kê tile live (Python liệt kê cả tile khác với `visible: false`).
@@ -601,7 +585,7 @@ npm run openapi:export # build rồi ghi docs/openapi/live-qc.json
 npm run package -- --env=dev   # build/installer/LiveQC-Setup-<version>-dev.exe + latest.json
 ```
 
-- **Thư mục dữ liệu khi dev** là gốc repo: `shops.json` của repo được dùng thật, các file bí mật bị git-ignore. Tạo `.env` từ `.env.example` nếu cần (`QC_PORT`, `AUTO_LIVES_BACKEND_URL`, `ALLOWED_ORIGINS`). Biến môi trường của shell sẽ ghi đè `.env`. Khi chạy song song với bản Python (cổng 8765), đặt `QC_PORT=8766` cho service.
+- **Thư mục dữ liệu khi dev** là gốc repo: các file dữ liệu và bí mật bị git-ignore. Tạo `.env` từ `.env.example` nếu cần (`QC_PORT`, `AUTO_LIVES_BACKEND_URL`, `ALLOWED_ORIGINS`). Biến môi trường của shell sẽ ghi đè `.env`. Khi chạy song song với bản Python (cổng 8765), đặt `QC_PORT=8766` cho service.
 - **Swagger:** `http://127.0.0.1:<QC_PORT>/docs`, JSON thô ở `/docs-json`. Request ghi từ Swagger được chấp nhận vì cùng origin.
 - **Đổi shape API:** sửa [contract/live-qc-api.md](contract/live-qc-api.md) trước (hoặc trong cùng commit), rồi sửa DTO, rồi chạy `npm run openapi:export` và commit `docs/openapi/live-qc.json`. Test `test/openapi.e2e-spec.ts` sẽ fail nếu file đã commit khác với tài liệu mà code sinh ra. Bên admin sinh lại type bằng `npm run live-qc:types`.
 - **Test:** unit test nằm cạnh code (`*.spec.ts`), e2e ở [../test/](../test/) (`*.e2e-spec.ts`). Test app thay mọi client gọi ra ngoài, runner, player và FFmpeg bằng fake. Bất kỳ `fetch` nào tới host không phải loopback sẽ làm test fail. Một test persistence của `ChildProcessRegistry` đôi khi flaky khi chạy cả suite dưới tải nặng, nhưng chạy riêng thì pass.

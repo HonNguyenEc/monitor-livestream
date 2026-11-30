@@ -15,18 +15,14 @@ import {
   fakeBackend,
   loginToFakeBackend,
 } from './helpers/fake-backend';
+import { channelsFile, shopeeRow, tiktokRow } from './helpers/channel-rows';
 import { createDataDir, removeDataDir } from './helpers/data-dir';
 import { callApi, expectError, Method } from './helpers/http';
 import { JPEG } from './helpers/frame-grabs';
 
 const KNOWN_SHOP = 'tiktok_sample_shop';
-const DELETABLE_SHOP = 'tiktok_to_delete';
-const SHOPS_JSON = {
-  shops: [
-    { platform: 'tiktok', username: 'sample_shop' },
-    { platform: 'tiktok', username: 'to_delete' },
-  ],
-};
+const MANUAL_SHOPEE = 'shopee_61924024';
+const CHANNEL_ROWS = [tiktokRow('sample_shop'), shopeeRow(61924024, 'Sample Seller')];
 const BACKEND_SHOP = BRAND_KEY;
 const UNKNOWN_SHOP = 'nope';
 
@@ -36,9 +32,11 @@ const SHOP_ROW_SHAPE = {
   key: expect.any(String),
   platform: expect.stringMatching(/^(tiktok|shopee)$/),
   label: expect.any(String),
-  source: expect.stringMatching(/^(local|backend)$/),
+  source: expect.stringMatching(/^(manual|brand_tiktok|backend)$/),
   status: expect.stringMatching(/^(live|offline|unknown|no_signal|checking|not_checked)$/),
-  job_state: expect.stringMatching(/^(stopped|retrying|checking_image|playing|stopping|error)$/),
+  job_state: expect.stringMatching(
+    /^(stopped|retrying|waiting|checking_image|playing|stopping|error)$/,
+  ),
   attempts: expect.any(Number),
   reason_code: null,
   cookie_set: expect.any(Boolean),
@@ -61,8 +59,11 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
   let dataDir: string;
 
   beforeAll(async () => {
-    dataDir = await createDataDir({ 'shops.json': SHOPS_JSON });
-    app = await createTestApp({ dataDir, backendHttp: fakeBackend() });
+    dataDir = await createDataDir({ 'channels.json': channelsFile(CHANNEL_ROWS) });
+    app = await createTestApp({
+      dataDir,
+      backendHttp: fakeBackend({ channels: { items: CHANNEL_ROWS } }),
+    });
     await loginToFakeBackend(app);
   });
 
@@ -95,7 +96,14 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
       expect(items.length).toBeGreaterThan(0);
       for (const row of items) {
         expect(row).toMatchObject(SHOP_ROW_SHAPE);
-        for (const field of ['message', 'checked_at', 'live_since', 'frame_url']) {
+        for (const field of [
+          'message',
+          'checked_at',
+          'live_since',
+          'next_check_at',
+          'frame_url',
+          'channel_id',
+        ]) {
           expect(nullableString(row[field])).toBe(true);
         }
       }
@@ -113,83 +121,38 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
       });
     });
 
-    it('POST /shops creates a shop', async () => {
-      const response = await call('POST', '/shops', { platform: 'tiktok', username: 'x' });
+    it('GET /shops/:key returns the identity of a manual Shopee row, with no live_url', async () => {
+      const detail = (await call('GET', `/shops/${MANUAL_SHOPEE}`)).json();
 
-      expect(response.statusCode).toBe(201);
-      expect(response.json()).toMatchObject({ ...SHOP_ROW_SHAPE, platform: 'tiktok' });
-    });
-
-    it('PUT /shops/:key returns the shop', async () => {
-      const response = await call('PUT', `/shops/${KNOWN_SHOP}`, {
-        live_url: 'https://www.tiktok.com/@x/live',
+      expect(detail).toMatchObject({
+        source: 'manual',
+        channel_id: 'id-61924024',
+        cookie_set: false,
+        config: { platform: 'shopee', name: 'Sample Seller', user_id: 61924024 },
       });
-
-      expect(response.statusCode).toBe(200);
-      expect(response.json()).toMatchObject({ key: KNOWN_SHOP });
-    });
-
-    it('DELETE /shops/:key answers 204 with no body', async () => {
-      const response = await call('DELETE', `/shops/${DELETABLE_SHOP}`);
-
-      expect(response.statusCode).toBe(204);
-      expect(response.body).toBe('');
+      expect(detail.config).not.toHaveProperty('live_url');
     });
 
     it.each([
-      ['GET', `/shops/${UNKNOWN_SHOP}`],
-      ['PUT', `/shops/${UNKNOWN_SHOP}`],
-      ['DELETE', `/shops/${UNKNOWN_SHOP}`],
-    ] as const)('%s %s returns SHOP_NOT_FOUND', async (method, url) => {
-      expectError(
-        await call(method, url, method === 'PUT' ? {} : undefined),
-        404,
-        'SHOP_NOT_FOUND',
-      );
+      ['POST', '/shops'],
+      ['PUT', `/shops/${KNOWN_SHOP}`],
+      ['DELETE', `/shops/${KNOWN_SHOP}`],
+    ] as const)('%s %s is removed and answers NOT_FOUND', async (method, url) => {
+      expectError(await call(method, url, {}), 404, 'NOT_FOUND');
+    });
+
+    it('GET /shops/:key returns SHOP_NOT_FOUND for an unknown key', async () => {
+      expectError(await call('GET', `/shops/${UNKNOWN_SHOP}`), 404, 'SHOP_NOT_FOUND');
     });
 
     it.each([
-      ['an unknown platform', { platform: 'youtube', username: 'x' }],
-      ['a TikTok shop without username', { platform: 'tiktok' }],
-      ['a Shopee shop without cookie', { platform: 'shopee', name: 'x' }],
-      ['an empty name', { platform: 'shopee', name: '', cookie: 'SPC_SC_SESSION=x' }],
-      ['a non-integer user_id', { platform: 'tiktok', username: 'x', user_id: 'abc' }],
-      [
-        'a live_url that is not http(s)',
-        { platform: 'tiktok', username: 'x', live_url: 'ftp://x.com' },
-      ],
-      ['an unknown field', { platform: 'tiktok', username: 'x', brand_id: 1 }],
-    ])('POST /shops rejects %s', async (_case, body) => {
-      expectError(await call('POST', '/shops', body), 400, 'BAD_REQUEST');
-    });
-
-    it('PUT /shops/:key accepts null for the optional fields', async () => {
-      const response = await call('PUT', `/shops/${KNOWN_SHOP}`, {
-        name: null,
-        user_id: null,
-        shop_id: null,
-        live_url: null,
-      });
-
-      expect(response.statusCode).toBe(200);
-    });
-
-    it.each([
-      ['an empty name', { name: '' }],
-      ['a null username', { username: null }],
-      ['an empty username', { username: '' }],
-      ['a null cookie', { cookie: null }],
-      ['an empty live_url', { live_url: '' }],
-    ])('PUT /shops/:key rejects %s', async (_case, body) => {
-      expectError(await call('PUT', `/shops/${KNOWN_SHOP}`, body), 400, 'BAD_REQUEST');
-    });
-
-    it('PUT /shops/:key rejects platform, which cannot change', async () => {
-      expectError(
-        await call('PUT', `/shops/${KNOWN_SHOP}`, { platform: 'shopee' }),
-        400,
-        'BAD_REQUEST',
-      );
+      ['a missing cookie', {}],
+      ['an empty cookie', { cookie: '' }],
+      ['a cookie that is not text', { cookie: 12 }],
+      ['a cookie over 4096 characters', { cookie: 'a'.repeat(4097) }],
+      ['an unknown field', { cookie: 'SPC_SC_SESSION=x', user_id: 1 }],
+    ])('POST /shopee/seller-account rejects %s', async (_case, body) => {
+      expectError(await call('POST', '/shopee/seller-account', body), 400, 'BAD_REQUEST');
     });
   });
 
@@ -456,6 +419,7 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
           attempts: 2,
           reason_code: null,
           live_since: '2026-01-01T00:00:00.000Z',
+          next_check_at: null,
           frame_url: `/api/v1/shops/${KNOWN_SHOP}/frame?t=1700000000000`,
         });
       }
@@ -517,12 +481,12 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
       expect(wall.tiles).toEqual([]);
     });
 
-    it('GET /wall tiles are the layout tiles plus a URL for live ones', async () => {
+    it('GET /wall tiles are the live layout tiles plus their URL', async () => {
       const layout = (await call('GET', '/settings/layout')).json();
       const wall = (await call('GET', '/wall')).json();
 
       expect(wall.tiles.map(({ url: _url, ...tile }: { url: string | null }) => tile)).toEqual(
-        layout.tiles,
+        layout.tiles.filter((tile: { live: boolean }) => tile.live),
       );
       expect(wall.detector).toMatch(/^(mpv|ffmpeg)$/);
       for (const tile of wall.tiles) {
@@ -532,7 +496,7 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
           live: expect.any(Boolean),
           visible: expect.any(Boolean),
         });
-        expect(tile.url === null).toBe(!tile.live);
+        expect(tile.live).toBe(true);
       }
     });
 

@@ -11,7 +11,10 @@ export class ShopRowDto {
   key: string;
   platform: Platform;
   label: string;
+  @ApiProperty({ enum: ShopSource, enumName: 'ShopSource' })
   source: ShopSource;
+  /** Id of the backend channel-table row (PATCH / DELETE /live-qc/channels/{id}); null for brand_tiktok and backend rows. */
+  channel_id: string | null;
   status: LiveStatus;
   job_state: JobState;
   attempts: number;
@@ -20,8 +23,11 @@ export class ShopRowDto {
   reason_code: ReasonCode | null;
   checked_at: string | null;
   live_since: string | null;
-  /** Null until the first frame of this channel is captured; the same rule for local and backend channels. */
+  /** When the next attempt starts, while `job_state` is `waiting`; null otherwise. */
+  next_check_at: string | null;
+  /** Null until the first frame of this channel is captured; the same rule for every channel. */
   frame_url: string | null;
+  /** Manual Shopee rows: a Seller Center cookie is stored on this machine for the row's user id; false for every other row. */
   cookie_set: boolean;
   /** Title of the live the running job last resolved; null without one, and cleared when the job finds the channel not live. */
   title: string | null;

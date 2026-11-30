@@ -40,6 +40,7 @@ export class BackendConnectionService {
   async putSession(body: BackendSessionDto): Promise<BackendStatusDto> {
     if (await this.session.connect(body)) {
       // Another account must not show the lists of the previous one.
+      await this.store.adoptOwner(this.transport.userId);
       this.sync.reset();
       await this.sync.syncNow();
     }

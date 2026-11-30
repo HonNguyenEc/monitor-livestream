@@ -13,6 +13,7 @@ import {
 import { BackendAuthError } from '../errors/backend-auth.error';
 import { BackendRequestError } from '../errors/backend-request.error';
 import { BackendBrand } from '../models/backend-brand.model';
+import { BackendChannel } from '../models/backend-channel.model';
 import { BackendSchedule } from '../models/backend-schedule.model';
 import { backendErrorText } from '../utils/backend-error-text';
 import { localDate } from '../utils/local-date';
@@ -137,20 +138,30 @@ export class BackendSyncService implements OnApplicationBootstrap, OnModuleDestr
   ): Promise<void> {
     const today = localDate(now);
     let brands: BackendBrand[] | null = null;
+    let channels: BackendChannel[] | null = null;
     let board: Map<string, BackendSchedule[]> | null = null;
+    // A channel read that fails (the channel table is not migrated yet) must not block brands and board.
+    const channelsFailure: { error?: unknown } = {};
     try {
       brands = needBrands ? await this.api.brands() : null;
+      channels = needBrands ? await this.readChannels(channelsFailure) : null;
       board = needBoard ? await this.api.board(today) : null;
     } catch (error) {
       if (this.isCurrent(epoch, error)) this.fail(error);
       return;
     }
     if (epoch !== this.store.epoch) return;
-    this.failures = 0;
-    this.retryAt = 0;
+    const channelsFailed = 'error' in channelsFailure;
+    if (!channelsFailed) {
+      this.failures = 0;
+      this.retryAt = 0;
+    }
+    let cached: Promise<void> = Promise.resolve();
     if (brands) {
       this.store.setBrands(brands);
-      this.brandsAt = now;
+      if (channels) cached = this.store.setChannels(channels, this.session.userId);
+      // Without the channels the brands are due again with the next try.
+      if (!channelsFailed) this.brandsAt = now;
     }
     if (board) {
       this.store.setBoard(board);
@@ -159,7 +170,22 @@ export class BackendSyncService implements OnApplicationBootstrap, OnModuleDestr
     }
     this.store.markSynced(new Date().toISOString());
     const { brands: brandCount, schedules } = this.store.status;
-    this.logger.log(`Synced: ${brandCount} Shopee API brands, ${schedules} schedules today`);
+    this.logger.log(
+      `Synced: ${brandCount} Shopee API brands, ${this.store.channels.length} channels, ${schedules} schedules today`,
+    );
+    await cached;
+    if (channelsFailed && epoch === this.store.epoch) this.fail(channelsFailure.error);
+  }
+
+  /** The channel list, or null after a failure that is left in `failure`; a lost login still throws. */
+  private async readChannels(failure: { error?: unknown }): Promise<BackendChannel[] | null> {
+    try {
+      return await this.api.channels();
+    } catch (error) {
+      if (error instanceof BackendAuthError) throw error;
+      failure.error = error;
+      return null;
+    }
   }
 
   /** A failure of an older login is dropped, except the one that ended the login itself. */

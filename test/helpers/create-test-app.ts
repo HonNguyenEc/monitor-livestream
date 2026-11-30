@@ -36,7 +36,7 @@ import {
 } from './outbound-fakes';
 
 export interface TestAppOptions {
-  /** Defaults to a temp folder that does not exist yet, so a test that passes none reads no shops.json and any write lands in the temp folder, never the repo. */
+  /** Defaults to a temp folder that does not exist yet, so a test that passes none starts without channels and any write lands in the temp folder, never the repo. */
   dataDir?: string;
   /** Replaces calls to Shopee (the cookie check of a shop, the Seller Center lookups of a resolve); calls it does not list fail. */
   sellerCenter?: Partial<Record<keyof SellerCenterClient, unknown>>;

@@ -8,7 +8,8 @@ import { selectChannels } from './select-channels';
 const channel = (key: string, platform: Platform): Channel => ({
   key,
   platform,
-  source: ShopSource.LOCAL,
+  source: ShopSource.MANUAL,
+  channelId: null,
   label: key,
 });
 const channels = [

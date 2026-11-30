@@ -3,6 +3,7 @@ import { BackendLoginState } from '../../src/modules/backend/models/backend-logi
 /** A login whose epoch changes with every connect or disconnect, as the real one does. */
 export class FakeLoginState implements BackendLoginState {
   epoch = 0;
+  userId: number | null = 7;
   private isConnected: boolean;
 
   constructor(connected = true) {

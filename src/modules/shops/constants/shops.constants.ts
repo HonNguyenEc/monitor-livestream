@@ -1,7 +1,5 @@
-export const SHOPS_FILE = 'shops.json';
 export const COOKIES_FILE = 'shopee_cookies.json';
-// The Python tool writes shops.json with indent=4 and the cookie file with indent=2.
-export const SHOPS_FILE_INDENT = 4;
+// The Python tool writes the cookie file with indent=2.
 export const COOKIES_FILE_INDENT = 2;
 
 export const KEY_SEPARATOR = '_';

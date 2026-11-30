@@ -12,6 +12,7 @@ import { BackendPlayUrlGateway } from '../../backend/services/backend-play-url.g
 import { BackendSyncStore } from '../../backend/services/backend-sync-store.service';
 import { ResolveFailureCode } from '../enums/resolve-failure-code.enum';
 import { BackendPlayUrlResolver } from './backend-play-url.resolver';
+import { noChannelCache } from '../../../../test/helpers/fake-channel-cache';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -67,7 +68,7 @@ describe('BackendPlayUrlResolver', () => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation();
     session = new FakeLoginState();
     api = { playUrl: jest.fn().mockResolvedValue(offline()) };
-    store = new BackendSyncStore(session);
+    store = new BackendSyncStore(session, noChannelCache);
     resolver = new BackendPlayUrlResolver(
       new BackendPlayUrlGateway(session, api as unknown as BackendApiClient, store),
     );

@@ -1,7 +1,9 @@
+import { noChannelCache } from '../../../../test/helpers/fake-channel-cache';
 import { Platform } from '../../../common/enums/platform.enum';
 import { BackendSchedule } from '../../backend/models/backend-schedule.model';
 import { BackendSyncStore } from '../../backend/services/backend-sync-store.service';
-import { backendDetailParts, backendShops } from './backend-shops';
+import { backendDetailParts } from './backend-shops';
+import { fromBrand } from './channel';
 
 const BRAND = 'b1';
 const row = (platform: string | null): BackendSchedule => ({
@@ -17,10 +19,10 @@ const row = (platform: string | null): BackendSchedule => ({
 
 describe('backendDetailParts', () => {
   const platformOf = (platform: string | null): Platform => {
-    const store = new BackendSyncStore({ connected: true } as never);
+    const store = new BackendSyncStore({ connected: true } as never, noChannelCache);
     store.setBrands([{ id: BRAND, name: 'One' }]);
     store.setBoard(new Map([[BRAND, [row(platform)]]]));
-    return backendDetailParts(store, backendShops(store)[0]).schedules[0].platform;
+    return backendDetailParts(store, fromBrand({ id: BRAND, name: 'One' })).schedules[0].platform;
   };
 
   it.each([

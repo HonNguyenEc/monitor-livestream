@@ -1,4 +1,5 @@
 export enum ShopSource {
-  LOCAL = 'local',
+  MANUAL = 'manual',
+  BRAND_TIKTOK = 'brand_tiktok',
   BACKEND = 'backend',
 }

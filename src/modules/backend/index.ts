@@ -3,6 +3,7 @@ export { BACKEND_TIMEOUT_MS, NO_HTTP_STATUS } from './constants/backend.constant
 export { DEFAULT_SCHEDULE_PLATFORM } from './constants/backend-sync.constants';
 export { BackendAuthError } from './errors/backend-auth.error';
 export { BackendRequestError } from './errors/backend-request.error';
+export { BackendChannel } from './models/backend-channel.model';
 export { BackendBrand } from './models/backend-brand.model';
 export { BackendSchedule } from './models/backend-schedule.model';
 export { BackendSessionInfo } from './models/backend-session-info.model';

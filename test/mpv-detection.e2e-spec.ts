@@ -9,6 +9,7 @@ import { hang, JPEG } from './helpers/frame-grabs';
 import { callApi } from './helpers/http';
 import { fakeChildProcessRegistry } from './helpers/outbound-fakes';
 import { pollUntil } from './helpers/poll-until';
+import { channelsFile, tiktokRow } from './helpers/channel-rows';
 
 const SHOP = 'tiktok_sample_shop';
 const PID = 5150;
@@ -42,7 +43,7 @@ describe('Monitor Livestream mpv detection (e2e)', () => {
     frames = 250;
     dataDir = await createDataDir({
       'mpv_layout.json': { show_mpv: false },
-      'shops.json': { shops: [{ platform: 'tiktok', username: 'sample_shop' }] },
+      'channels.json': channelsFile([tiktokRow('sample_shop')]),
     });
   });
   afterEach(async () => {

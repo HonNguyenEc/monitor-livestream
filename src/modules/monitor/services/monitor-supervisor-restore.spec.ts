@@ -1,6 +1,5 @@
 import { Platform } from '../../../common/enums/platform.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
-import { DetectionControl } from '../../detection-state';
 import { Channel } from '../../shops';
 import { MONITOR_PASS_MS } from '../constants/monitor.constants';
 import { MonitorSelection } from '../models/monitor-selection.model';
@@ -9,7 +8,8 @@ import { MonitorSupervisor } from './monitor-supervisor';
 const local: Channel = {
   key: 'shopee_local',
   platform: Platform.SHOPEE,
-  source: ShopSource.LOCAL,
+  source: ShopSource.MANUAL,
+  channelId: null,
   label: 'local',
 };
 const remote: Channel = { ...local, key: 'shopee_api_x', source: ShopSource.BACKEND };
@@ -20,11 +20,10 @@ const KEYED: MonitorSelection = {
 
 describe('MonitorSupervisor persistence', () => {
   let channels: Channel[];
-  let backend: { epoch: number; listsCurrent: boolean };
+  let backend: { epoch: number; listsCurrent: boolean; channelsSettled: boolean };
   let saved: MonitorSelection | null;
   let store: { load: jest.Mock; store: jest.Mock; flush: jest.Mock };
   let supervisor: MonitorSupervisor;
-  let control: DetectionControl;
   let running: Set<string>;
   let stop: jest.Mock;
 
@@ -33,22 +32,21 @@ describe('MonitorSupervisor persistence', () => {
     channels = [local];
     running = new Set();
     stop = jest.fn((key: string) => Promise.resolve(void running.delete(key)));
-    backend = { epoch: 0, listsCurrent: true };
+    backend = { epoch: 0, listsCurrent: true, channelsSettled: true };
     saved = KEYED;
     store = {
       load: jest.fn(() => Promise.resolve(saved)),
       store: jest.fn(() => Promise.resolve()),
       flush: jest.fn(() => Promise.resolve()),
     };
-    control = new DetectionControl();
     supervisor = new MonitorSupervisor(
       { channels: jest.fn(() => Promise.resolve(channels)) } as never,
       {
         startChannel: jest.fn((c: Channel) => Promise.resolve(void running.add(c.key))),
         stop,
         isActive: jest.fn((key: string) => running.has(key)),
+        activeKeys: jest.fn(() => [...running]),
       } as never,
-      control,
       backend as never,
       store as never,
     );
@@ -68,13 +66,7 @@ describe('MonitorSupervisor persistence', () => {
 
   it('starts nothing when nothing was saved', async () => {
     saved = null;
-    const fresh = new MonitorSupervisor(
-      {} as never,
-      {} as never,
-      control,
-      backend as never,
-      store as never,
-    );
+    const fresh = new MonitorSupervisor({} as never, {} as never, backend as never, store as never);
     await fresh.onModuleInit();
 
     expect(fresh.current).toBeNull();
@@ -98,11 +90,15 @@ describe('MonitorSupervisor persistence', () => {
 
   it('drops a restored key the stored session does not list, once its first sync landed', async () => {
     jest.clearAllMocks();
-    backend = { epoch: 1, listsCurrent: false };
+    backend = { epoch: 1, listsCurrent: false, channelsSettled: true };
     const waiting = new MonitorSupervisor(
       { channels: jest.fn(() => Promise.resolve(channels)) } as never,
-      { startChannel: jest.fn(), stop: jest.fn(), isActive: jest.fn(() => true) } as never,
-      control,
+      {
+        startChannel: jest.fn(),
+        stop: jest.fn(),
+        isActive: jest.fn(() => true),
+        activeKeys: jest.fn(() => []),
+      } as never,
       backend as never,
       store as never,
     );
@@ -118,13 +114,10 @@ describe('MonitorSupervisor persistence', () => {
     await waiting.end(false);
   });
 
-  it('saves a start, a rename and the end; a shutdown keeps the file', async () => {
+  it('saves a start and the end; a shutdown keeps the file', async () => {
     const next = { platforms: [Platform.SHOPEE], keys: new Set([local.key]) };
     supervisor.begin(next);
     expect(store.store).toHaveBeenLastCalledWith(next);
-
-    await control.rename(local.key, 'shopee_new');
-    expect(store.store).toHaveBeenLastCalledWith({ ...next, keys: new Set(['shopee_new']) });
 
     store.store.mockClear();
     await supervisor.end(false);

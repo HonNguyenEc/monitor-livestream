@@ -9,7 +9,7 @@ import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { safeErrorMessage } from '../../../common/utils/safe-error-message';
 import { retryDelayMs } from '../../../common/utils/retry-delay';
 import { DetectionSnapshot } from '../../detection-state';
-import { Channel, isCookieStoreUnreadable, isShopsFileUnreadable } from '../../shops';
+import { Channel, isCookieStoreUnreadable } from '../../shops';
 import {
   COOKIE_PARK_AFTER_MISSES,
   COOKIE_PARK_POLL_MS,
@@ -21,7 +21,7 @@ import {
 import { DetectorEnd, DetectorReport, FrameDetector } from '../detectors/frame-detector.interface';
 import { pickDetector } from '../detectors/pick-detector';
 import { JobContext } from '../models/job-context.model';
-import { delayAfter } from '../utils/attempt-delay';
+import { baseOfflineDelay, delayAfter } from '../utils/attempt-delay';
 import { cookieChanged, isCookieFailure } from '../utils/cookie-failure';
 import { failureVerdict } from '../utils/failure-verdict';
 import { projectJob } from '../utils/job-projection';
@@ -57,6 +57,9 @@ export class DetectionJob {
   private attempts = 0;
   private cookieMisses = 0;
   private internalErrors = 0;
+  private offlineMisses = 0;
+  private offlineWait = false;
+  private brandId: string | undefined;
   streamUrl: string | null = null;
   private done: Promise<void> = Promise.resolve();
 
@@ -64,6 +67,7 @@ export class DetectionJob {
     checking: () => this.setState(JobState.CHECKING_IMAGE),
     frame: (hasImage = true) => {
       this.record(LIVE_OBSERVATION);
+      this.offlineMisses = 0;
       this.setState(
         JobState.PLAYING,
         hasImage ? { framePath: this.ctx.framePathOf(this.key), frameAtMs: Date.now() } : {},
@@ -77,6 +81,7 @@ export class DetectionJob {
   ) {
     this.key = channel.key;
     this.platform = channel.platform;
+    this.brandId = channel.scheduleBrandId;
     this.startEpoch = channel.source === ShopSource.BACKEND ? ctx.loginEpoch() : null;
   }
 
@@ -109,22 +114,40 @@ export class DetectionJob {
         delay !== ENDED;
         delay = await this.attemptOnce()
       ) {
-        if (delay > 0 && !(await abortableSleep(delay, this.signal))) return;
+        if (delay > 0 && !(await this.sleep(delay))) return;
       }
     } catch (error) {
       this.logger.error(`Job of ${this.key} stopped: ${safeErrorMessage(error)}`);
     }
   }
 
-  /** One pass of the loop, never a rejection. An aborted attempt and an unreadable shops.json are handled first and record no verdict; any other error is an `internal_error` verdict. */
+  /** An offline wait is slept in slices of the base delay, so a brand that goes on air is noticed within one base delay. */
+  private async sleep(delay: number): Promise<boolean> {
+    if (!this.offlineWait) return abortableSleep(delay, this.signal);
+    const slice = baseOfflineDelay(this.platform);
+    for (let left = delay; left > 0; left -= slice) {
+      if (!(await abortableSleep(Math.min(left, slice), this.signal))) return false;
+      if (this.brandOnAir()) {
+        this.offlineMisses = 0;
+        break;
+      }
+    }
+    return true;
+  }
+
+  private brandOnAir(): boolean {
+    return this.brandId !== undefined && this.ctx.isOnAir(this.brandId);
+  }
+
+  /** One pass of the loop, never a rejection. An aborted attempt is handled first and records no verdict; any other error is an `internal_error` verdict. */
   private async attemptOnce(): Promise<Delay> {
+    this.offlineWait = false;
     try {
       const delay = await this.attempt();
       this.internalErrors = 0;
       return delay;
     } catch (error) {
       if (this.signal.aborted) return ENDED;
-      if (isShopsFileUnreadable(error)) return this.channelListUnreadable();
       return this.internalError(error);
     }
   }
@@ -132,6 +155,7 @@ export class DetectionJob {
   private async attempt(): Promise<Delay> {
     const channel = await this.liveChannel();
     if (!channel) return this.endGone();
+    this.brandId = channel.scheduleBrandId;
     const detector = pickDetector(this.ctx.detectors, (await this.ctx.settings.get()).detector);
     if (!(await detector.available())) return this.fail(ReasonCode.TOOL_MISSING);
     this.attempts += 1;
@@ -146,10 +170,17 @@ export class DetectionJob {
     return this.detect(channel, step.url, detector);
   }
 
-  /** The channel as it is now, or null when it is gone or, for a backend channel, its login ended. */
+  /**
+   * The channel as it is now, or null when it is gone or, for a backend channel, its login ended. While
+   * the list is empty only because no sync has landed, a missing channel is not gone: wait for the sync.
+   */
   private async liveChannel(): Promise<Channel | null> {
-    if (this.loginEnded()) return null;
-    return (await this.ctx.directory.channel(this.key)) ?? null;
+    for (;;) {
+      if (this.loginEnded()) return null;
+      const channel = await this.ctx.directory.channel(this.key);
+      if (channel || this.ctx.directory.channelsSettled) return channel ?? null;
+      if (!(await abortableSleep(FAILED_RESOLVE_DELAY_MS[this.platform], this.signal))) return null;
+    }
   }
 
   private async resolveStream(channel: Channel): Promise<ResolveStep> {
@@ -178,10 +209,11 @@ export class DetectionJob {
     cookie: string | undefined,
   ): Promise<Delay> {
     this.record(observation);
-    this.setState(
-      JobState.RETRYING,
-      observation.status === LiveStatus.OFFLINE ? { title: null } : {},
-    );
+    if (observation.status === LiveStatus.OFFLINE) {
+      this.cookieMisses = 0;
+      return this.waitOffline(channel.platform, observation);
+    }
+    this.setState(JobState.RETRYING);
     const delay = delayAfter(channel.platform, observation);
     if (!isCookieFailure(observation.reasonCode)) {
       this.cookieMisses = 0;
@@ -192,6 +224,19 @@ export class DetectionJob {
     if (!(await this.waitForCookie(channel, observation.reasonCode, cookie))) return ENDED;
     this.cookieMisses = 0;
     return 0;
+  }
+
+  /** Inside an on-air window the wait stays at the base delay and the count restarts. */
+  private waitOffline(platform: Platform, observation: Observation): number {
+    const onAir = this.brandOnAir();
+    const delay = delayAfter(platform, observation, onAir ? 0 : this.offlineMisses);
+    this.offlineMisses = onAir ? 0 : this.offlineMisses + 1;
+    this.offlineWait = true;
+    this.setState(JobState.WAITING, {
+      title: null,
+      nextCheckAt: new Date(Date.now() + delay).toISOString(),
+    });
+    return delay;
   }
 
   /** Waits without resolving until the stored cookie can change the outcome; false when the job ends first. */
@@ -245,12 +290,6 @@ export class DetectionJob {
       case DetectorEnd.PLAYER_FAILED:
         return this.fail(ReasonCode.PLAYER_FAILED);
     }
-  }
-
-  /** shops.json cannot be read: the channel is not known to be gone or offline, so no verdict, and the next try is the normal wait. */
-  private channelListUnreadable(): Delay {
-    this.logger.warn(`Cannot read the channel list for ${this.key}: the attempt is skipped`);
-    return FAILED_RESOLVE_DELAY_MS[this.platform];
   }
 
   private internalError(error: unknown): Delay {

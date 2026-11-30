@@ -28,7 +28,9 @@ describe('selectTikTokStream', () => {
   });
 
   it('skips a URL that is not http(s), which mpv would read as an option', () => {
-    const room = liveRoom(streamData({ origin: { main: { flv: '--script=x.lua', hls: HLS_ORIGIN } } }));
+    const room = liveRoom(
+      streamData({ origin: { main: { flv: '--script=x.lua', hls: HLS_ORIGIN } } }),
+    );
     expect(selectTikTokStream(room)).toEqual({ quality: 'origin', urls: [HLS_ORIGIN] });
   });
 

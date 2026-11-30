@@ -29,10 +29,17 @@ export const FAILED_RESOLVE_DELAY_MS: Record<Platform, number> = {
   [Platform.TIKTOK]: 5 * MS_PER_SECOND,
   [Platform.SHOPEE]: 15 * MS_PER_SECOND,
 };
-/** Wait after the platform said the channel is not live. */
-export const OFFLINE_DELAY_MS: Record<Platform, number> = {
-  [Platform.TIKTOK]: 20 * MS_PER_SECOND,
-  [Platform.SHOPEE]: 60 * MS_PER_SECOND,
+/** Wait after the platform said the channel is not live, by consecutive offline misses; the last entry repeats. The first entry is the base delay. */
+export const OFFLINE_DELAYS_MS: Record<Platform, readonly number[]> = {
+  [Platform.TIKTOK]: [
+    20 * MS_PER_SECOND,
+    20 * MS_PER_SECOND,
+    20 * MS_PER_SECOND,
+    60 * MS_PER_SECOND,
+    120 * MS_PER_SECOND,
+    300 * MS_PER_SECOND,
+  ],
+  [Platform.SHOPEE]: [60 * MS_PER_SECOND, 120 * MS_PER_SECOND, 300 * MS_PER_SECOND],
 };
 
 /** Cookie failures in a row, same cookie, before a job waits for the cookie to change; the live grace misses, so a parked channel is already reported by then. */

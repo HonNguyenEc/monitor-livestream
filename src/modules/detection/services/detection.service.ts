@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
 import { ErrorCode } from '../../../common/constants/error-codes.constants';
 import { ErrorMessage } from '../../../common/constants/error-messages.constants';
@@ -7,7 +7,7 @@ import { FILE_NOT_FOUND } from '../../../common/constants/file.constants';
 import { DomainException } from '../../../common/exceptions/domain.exception';
 import { retryWhileBusy } from '../../../common/fs/json-file';
 import { JobState } from '../../../common/enums/job-state.enum';
-import { DetectionControl, DetectionSnapshot, DetectionStateStore } from '../../detection-state';
+import { DetectionSnapshot, DetectionStateStore } from '../../detection-state';
 import { Channel, ChannelDirectory } from '../../shops';
 import { DetectionStateDto } from '../dtos/detection-state.dto';
 import { DetectionJobManager } from './detection-job.manager';
@@ -15,18 +15,13 @@ import { StreamRefresher } from './stream-refresher';
 
 /** What other modules and the controller use of detection; the jobs themselves stay inside. */
 @Injectable()
-export class DetectionService implements OnModuleInit {
+export class DetectionService {
   constructor(
     private readonly directory: ChannelDirectory,
     private readonly detectionStore: DetectionStateStore,
     private readonly jobs: DetectionJobManager,
     private readonly refresher: StreamRefresher,
-    private readonly control: DetectionControl,
   ) {}
-
-  onModuleInit(): void {
-    this.control.register((key) => this.stop(key));
-  }
 
   async start(key: string): Promise<DetectionStateDto> {
     return this.startChannel(await this.directory.require(key));
@@ -45,6 +40,10 @@ export class DetectionService implements OnModuleInit {
 
   isActive(key: string): boolean {
     return this.jobs.isActive(key);
+  }
+
+  activeKeys(): string[] {
+    return this.jobs.activeKeys();
   }
 
   /** Stops every running job and starts it again; PUT /settings/layout calls it when the detector or show_mpv changed. */

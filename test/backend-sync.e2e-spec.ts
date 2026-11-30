@@ -3,7 +3,8 @@ import { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { ErrorMessage } from '../src/common/constants/error-messages.constants';
 import { BackendRequestError } from '../src/modules/backend/errors/backend-request.error';
 import { createTestApp } from './helpers/create-test-app';
-import { createDataDir, removeDataDir } from './helpers/data-dir';
+import { channelsFile, tiktokRow } from './helpers/channel-rows';
+import { createDataDir, readDataFile, removeDataDir } from './helpers/data-dir';
 import {
   ADMIN_ACCESS,
   ADMIN_SESSION,
@@ -17,7 +18,7 @@ import { callApi, expectError } from './helpers/http';
 
 const MINUTE = 60_000;
 const SESSION_ID = '88776655';
-const SHOPS_JSON = { shops: [{ platform: 'tiktok', username: 'local_one' }] };
+const LOCAL_ROW = tiktokRow('local_one');
 
 function boardRow(scheduleId: string, startOffsetMs: number): Record<string, unknown> {
   const start = Date.now() + startOffsetMs;
@@ -42,8 +43,11 @@ describe('Backend sync (e2e)', () => {
   let backend: ReturnType<typeof fakeBackend>;
 
   const start = async (): Promise<void> => {
-    dataDir = await createDataDir({ 'shops.json': SHOPS_JSON });
-    backend = fakeBackend({ board: { items: [boardRow('sch-1', -10 * MINUTE)] } });
+    dataDir = await createDataDir({ 'channels.json': channelsFile([LOCAL_ROW]) });
+    backend = fakeBackend({
+      board: { items: [boardRow('sch-1', -10 * MINUTE)] },
+      channels: { items: [LOCAL_ROW] },
+    });
     app = await createTestApp({ dataDir, backendHttp: backend });
   };
 
@@ -74,6 +78,7 @@ describe('Backend sync (e2e)', () => {
       platform: 'shopee',
       label: BRAND_NAME,
       source: 'backend',
+      channel_id: null,
       status: 'not_checked',
       job_state: 'stopped',
       attempts: 0,
@@ -81,6 +86,7 @@ describe('Backend sync (e2e)', () => {
       reason_code: null,
       checked_at: null,
       live_since: null,
+      next_check_at: null,
       frame_url: null,
       cookie_set: false,
       title: null,
@@ -117,6 +123,16 @@ describe('Backend sync (e2e)', () => {
     expect(JSON.stringify(detail)).not.toContain(SESSION_ID);
   });
 
+  it('decides the live kind of a manual row by the on-air schedule of its brand', async () => {
+    backend.data.channels = { items: [tiktokRow('local_one', { brand_id: BRAND_ID })] };
+    await loginToFakeBackend(app);
+
+    const row = (await callApi(app, 'GET', '/shops/tiktok_local_one')).json();
+
+    expect(row).toMatchObject({ source: 'manual', live_kind: 'ai', live_kind_by: 'schedule' });
+    expect(row.schedules).toEqual([]);
+  });
+
   it('has no on-air schedule when none is within its window', async () => {
     backend.data.board = { items: [boardRow('later', 5 * 60 * MINUTE)] };
     await loginToFakeBackend(app);
@@ -139,15 +155,14 @@ describe('Backend sync (e2e)', () => {
     expect(items).toHaveLength(2);
   });
 
-  it('leaves backend channels read-only', async () => {
+  it.each([
+    ['POST', '/shops'],
+    ['PUT', `/shops/${BRAND_KEY}`],
+    ['DELETE', `/shops/${BRAND_KEY}`],
+  ] as const)('no longer serves %s %s', async (method, path) => {
     await loginToFakeBackend(app);
 
-    expectError(
-      await callApi(app, 'PUT', `/shops/${BRAND_KEY}`, { name: 'x' }),
-      409,
-      'BACKEND_SHOP_READ_ONLY',
-    );
-    expectError(await callApi(app, 'DELETE', `/shops/${BRAND_KEY}`), 409, 'BACKEND_SHOP_READ_ONLY');
+    expectError(await callApi(app, method, path, {}), 404, 'NOT_FOUND');
   });
 
   it('POST /backend/sync reads the backend again', async () => {
@@ -201,6 +216,7 @@ describe('Backend sync (e2e)', () => {
     await loginToFakeBackend(app);
     backend.data.access = { ...ADMIN_ACCESS, user_id: 8, role: 'shop' };
     backend.data.brands = [];
+    backend.data.channels = { items: [] };
 
     const status = (
       await callApi(app, 'PUT', '/backend/session', {
@@ -212,8 +228,66 @@ describe('Backend sync (e2e)', () => {
 
     expect(status).toMatchObject({ connected: true, email: 'sh•••@example.com', name: '' });
     expect(status).toMatchObject({ role: 'shop', brands: 0 });
-    expect((await callApi(app, 'GET', '/shops')).json().items).toHaveLength(1);
+    expect((await callApi(app, 'GET', '/shops')).json().items).toEqual([]);
     expect((await callApi(app, 'GET', `/shops/${BRAND_KEY}`)).statusCode).toBe(404);
+    expect(JSON.parse(await readDataFile(dataDir, 'channels.json'))).toEqual({
+      user_id: 8,
+      items: [],
+    });
+  });
+
+  it('clears the cached list of another account at once, also when its sync fails', async () => {
+    await loginToFakeBackend(app);
+    backend.data.access = { ...ADMIN_ACCESS, user_id: 8, role: 'shop' };
+    backend.data.failures['/live-qc/channels'] = new BackendRequestError('x', 503, 'down');
+
+    const status = (
+      await callApi(app, 'PUT', '/backend/session', {
+        access_token: 'access-8',
+        refresh_token: 'refresh-8',
+      })
+    ).json();
+
+    expect(status.error).toBe('Backend trả lỗi HTTP 503: down');
+    expect(
+      (await callApi(app, 'GET', '/shops')).json().items.map((row: { key: string }) => row.key),
+    ).toEqual([BRAND_KEY]);
+    expect(JSON.parse(await readDataFile(dataDir, 'channels.json'))).toEqual({
+      user_id: 8,
+      items: [],
+    });
+  });
+
+  it('keeps the channel list for the same account after a forget and a new login', async () => {
+    await loginToFakeBackend(app);
+    await callApi(app, 'DELETE', '/backend/session');
+    backend.data.failures['/live-qc/channels'] = new BackendRequestError('x', 503, 'down');
+
+    await loginToFakeBackend(app);
+
+    const { items } = (await callApi(app, 'GET', '/shops')).json();
+    expect(items.map((row: { key: string }) => row.key)).toEqual(['tiktok_local_one', BRAND_KEY]);
+  });
+
+  it('writes the list and its owner to channels.json after a sync', async () => {
+    backend.data.channels = { items: [tiktokRow('fresh_one')] };
+
+    await loginToFakeBackend(app);
+
+    expect(JSON.parse(await readDataFile(dataDir, 'channels.json'))).toEqual(
+      channelsFile([tiktokRow('fresh_one')]),
+    );
+  });
+
+  it('keeps the last good list when a sync fails on the channel read', async () => {
+    await loginToFakeBackend(app);
+    backend.data.channels = { items: [tiktokRow('fresh_one')] };
+    backend.data.failures['/live-qc/channels'] = new BackendRequestError('x', 503, 'down');
+
+    await callApi(app, 'POST', '/backend/sync');
+
+    const { items } = (await callApi(app, 'GET', '/shops')).json();
+    expect(items.map((row: { key: string }) => row.key)).toEqual(['tiktok_local_one', BRAND_KEY]);
   });
 
   it('swaps in newer tokens of the same account without syncing again, and reads with them', async () => {

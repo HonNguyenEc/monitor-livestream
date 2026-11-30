@@ -17,7 +17,7 @@ export function layoutTiles(
     const channel = byKey.get(key);
     const snapshot = store.get(key);
     if (!channel || !isJobRunning(snapshot)) continue;
-    const { kind, by } = backend.liveKind(channel.brandId, snapshot.title);
+    const { kind, by } = backend.liveKind(channel.scheduleBrandId, snapshot.title);
     tiles.push({
       key,
       label: channel.label,

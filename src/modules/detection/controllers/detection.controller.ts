@@ -14,7 +14,7 @@ export class DetectionController {
   constructor(private readonly detectionService: DetectionService) {}
 
   @Post('detection/start')
-  @ApiDomainErrors(ErrorCode.SHOP_NOT_FOUND, ErrorCode.SHOPS_FILE_UNREADABLE)
+  @ApiDomainErrors(ErrorCode.SHOP_NOT_FOUND)
   @HttpCode(HttpStatus.OK)
   start(@Param('key') key: string): Promise<DetectionStateDto> {
     return this.detectionService.start(key);
@@ -29,11 +29,7 @@ export class DetectionController {
   @Get(FRAME_ROUTE)
   @ApiProduces(FRAME_CONTENT_TYPE)
   @ApiOkResponse({ description: 'Latest frame', schema: { type: 'string', format: 'binary' } })
-  @ApiDomainErrors(
-    ErrorCode.SHOP_NOT_FOUND,
-    ErrorCode.FRAME_NOT_FOUND,
-    ErrorCode.SHOPS_FILE_UNREADABLE,
-  )
+  @ApiDomainErrors(ErrorCode.SHOP_NOT_FOUND, ErrorCode.FRAME_NOT_FOUND)
   async frame(@Param('key') key: string): Promise<StreamableFile> {
     return new StreamableFile(await this.detectionService.frame(key), { type: FRAME_CONTENT_TYPE });
   }
