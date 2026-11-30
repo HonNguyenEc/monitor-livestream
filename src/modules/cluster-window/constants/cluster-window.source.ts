@@ -46,7 +46,7 @@ public sealed class ClusterWindow : Form {
       SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
       BackColor = MeterTrack;
     }
-    /** Heights in percent; a negative peak hides the peak line. */
+    /** Heights in percent; a peak at the bottom (silence) or below (no level) hides the peak line. */
     public void SetLevels(float level, float peak) {
       if (level == this.level && peak == this.peak) return;
       this.level = level; this.peak = peak;
@@ -58,7 +58,7 @@ public sealed class ClusterWindow : Form {
       Zone(e.Graphics, w, h, 0, Math.Min(level, MeterYellowFrom), MeterGreen);
       Zone(e.Graphics, w, h, MeterYellowFrom, Math.Min(level, MeterRedFrom), MeterYellow);
       Zone(e.Graphics, w, h, MeterRedFrom, level, MeterRed);
-      if (peak < 0) return;
+      if (peak <= 0) return;
       int y = Math.Max(0, Math.Min(h - MeterPeakLine, h - (int)Math.Round(h * peak / 100f)));
       e.Graphics.FillRectangle(Brushes.White, 0, y, w, MeterPeakLine);
     }
