@@ -27,7 +27,7 @@ Monitor Livestream giúp operator theo dõi nhiều livestream TikTok và Shopee
 - Operator cài service bằng một **installer per-user** (`LiveQC-Setup-<version>-<env>.exe`), tải về qua livestream-backend. Cài không cần quyền admin, service tự chạy khi đăng nhập Windows.
 - Giao diện nằm trong **livestream-admin** (React). Trang admin mở trong trình duyệt và gọi thẳng service ở `http://127.0.0.1:8765`.
 
-Repo này còn chứa công cụ Python cũ (`livestream_qc/`, `web/`, `server.py`...), bản tham chiếu mà service TypeScript được port từ đó. Bản Python không được đóng gói hay phát hành; nó được gỡ ở nhánh cuối `feature/duypham-ts-remove-python`, chỉ merge sau khi chạy song song.
+Service TypeScript được port từ công cụ Python cũ (`livestream_qc/`, `web/`, `server.py`...). Bản Python không còn trong repo; xem nó ở `master` (`f84ae25`). Các comment trong code nhắc tới `livestream_qc/*.py` là nói về bản đó.
 
 ---
 
@@ -451,7 +451,7 @@ Lịch sử của bản viết lại TypeScript được sắp thành một chu�
 
 ```bash
 git branch --list "feature/duypham-ts-*"
-git log --format="%h %s" --reverse f84ae25..feature/duypham-ts-admin-session
+git log --format="%h %s" --reverse f84ae25..feature/duypham-ts-remove-python
 ```
 
 Tên phase trong cột thứ hai là tên dùng trong kế hoạch.
@@ -476,9 +476,9 @@ Tên phase trong cột thứ hai là tên dùng trong kế hoạch.
 | `feature/duypham-ts-parity-fixes` | Review và dọn code | Đọc danh sách tiến trình con của lần chạy trước trong file lock, để một lần launch lúc đang dọn mồ côi không làm mất bản ghi. `reg.exe` chạy theo đường dẫn System32; truy vấn registry đi qua `runHidden`, bỏ `execFileHidden`. Cửa sổ mpv hỏi lại ô bị timeout. Lần tra `play_url` bị cắt vì ngân sách resolve còn ít không bị cache và không tính là lỗi backend; refresh token bị từ chối khi tra `play_url` thì ghi lý do login kết thúc. Installer chỉ dừng service khi gỡ sau khi operator xác nhận; tên tiến trình lấy từ `ExeName`. Wall và cửa sổ mpv dùng chung thứ tự tile, lọc `live_only` và `visible`. Script đóng gói đọc hằng số một lần và tải tool song song. | Không đổi shape API, không đổi OpenAPI. |
 | `feature/duypham-ts-admin-session` | Bảo mật service local | Mã truy cập trong `access_token.json`, guard đòi `Authorization: Bearer` trên `/api/v1` trừ `/health` (`401 UNAUTHORIZED`), trang ghép nối `/pair` gửi mã cho admin bằng `postMessage`, CORS cho phép `Authorization`, OpenAPI khai báo scheme `bearer`. Đăng nhập backend từ chối `http://` tới máy khác. | Mã mới `UNAUTHORIZED`; admin phải ghép nối và gửi mã trên mọi request. Shape response không đổi. |
 | `feature/duypham-ts-admin-session` | Dùng phiên của admin | Bỏ `POST /backend/login\|logout`. Admin đẩy phiên của tài khoản đang đăng nhập bằng `PUT /backend/session` (kiểm tra bằng `/auth/me/access`) và xoá bằng `DELETE /backend/session`. Mã lỗi mới `BACKEND_SESSION_REJECTED`. | Mọi vai trò đều được nhận; cùng `user_id` chỉ thay token, không sync lại. `BACKEND_LOGIN_FAILED` giữ tên cho các lỗi còn lại. |
-| `feature/duypham-ts-remove-python` | Phase 7: gỡ bản Python | Xoá `livestream_qc/`, `server.py`, `qc_probe.py`, `approach_runner.py`, `requirements.txt`, `web/`, `scripts/setup_mpv.*`; README chỉ còn phần service. Trước khi xoá đã đối chiếu offline logic thuần giữa hai bản: `gridDimensions` (7440 trường hợp), `cleanLayoutSettings` (1813), `shopKey` (7) đều khớp. | Chỉ merge nhánh này sau khi đã chạy parity trên stream thật và chạy song song một thời gian. Không merge `dev` vào `master` (việc của chủ dự án). |
 | `feature/duypham-ts-live-kind` | Nhãn Live AI / Live người | `ShopRow` và các tile của layout, wall có thêm `title`, `live_kind`, `live_kind_by`. Thứ tự quyết định: kênh backend đang có lịch on air → AI; tiêu đề khớp một quy tắc trong `src/common/live-kind/live-kind.rules.ts` → AI; có tiêu đề khác → người; không có gì → không gắn nhãn. Resolver TikTok, Seller Center và backend trả tiêu đề; job lưu vào trạng thái detection. Cửa sổ mpv có badge `AI` / `Người` ở đầu phải thanh caption của mỗi ô. | Thêm dạng tiêu đề mới là thêm một mục (id, mô tả, regex, ví dụ) vào file quy tắc; test chạy mọi ví dụ và danh sách tiêu đề live người không được khớp. Lịch thắng tiêu đề vì mọi lịch backend là live AI. |
 | `feature/duypham-ts-auto-restart` | Tự khởi động lại sau crash | Exe đóng gói chạy supervisor + worker (xem 4.1): restart sau 5 s khi worker thoát khác 0, dừng khi thoát mã 0 hoặc mã 78 (cổng bận), giới hạn 5 crash / 10 phút. Worker mới quét mpv/FFmpeg mồ côi của worker chết sau khi giữ được cổng. | Task Scheduler restart-on-failure không chạy lại tiến trình thoát khác 0 (đã thử), nên supervisor nằm trong cùng exe. Trên Windows `kill(signal)` luôn dừng cứng worker, nên player của nó được dọn ở lần start sau. |
+| `feature/duypham-ts-remove-python` | Phase 7: gỡ bản Python | Xoá `livestream_qc/`, `server.py`, `qc_probe.py`, `approach_runner.py`, `requirements.txt`, `web/`, `scripts/setup_mpv.*`; README chỉ còn phần service. Trước khi xoá đã đối chiếu offline logic thuần giữa hai bản: `gridDimensions` (7440 trường hợp), `cleanLayoutSettings` (1813), `shopKey` (7) đều khớp. | Chỉ merge nhánh này sau khi đã chạy parity trên stream thật và chạy song song một thời gian. Không merge `dev` vào `master` (việc của chủ dự án). |
 
 Mỗi phase đều đi qua cùng một vòng: implement → lint, tsc, toàn bộ test, build → review nhiều lane + senior QC → sửa đến khi không còn finding MEDIUM trở lên → commit vào nhánh của phase trong chuỗi. Không phase nào merge thẳng vào `dev` hay `master`.
 

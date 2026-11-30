@@ -1,6 +1,6 @@
 {
   "name": "monitor-livestream",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Monitor Livestream service: resolves TikTok/Shopee live streams, detects real frames with mpv or FFmpeg, and serves the livestream-admin Monitor Livestream pages",
   "private": true,
   "license": "UNLICENSED",
