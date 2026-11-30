@@ -9,6 +9,10 @@ export interface ResolveSuccess {
   detail: string;
   /** The live's title as the platform gave it; null when the source has none (yt-dlp). */
   title: string | null;
+  /** The unmasked backend session id of a backend resolve; absent for every other source. */
+  sessionId?: string;
+  /** Set when the channel is live but no stream could be had (no usable cookie); `urls` is then empty. It is the failure that stopped the stream. */
+  noStream?: ResolveFailure;
 }
 
 export interface ResolveFailure {
@@ -20,12 +24,27 @@ export interface ResolveFailure {
 
 export type ResolveResult = ResolveSuccess | ResolveFailure;
 
-export function resolved(urls: string[], detail: string, title?: unknown): ResolveSuccess {
-  return { ok: true, urls, detail, title: liveTitle(title) };
+export function resolved(
+  urls: string[],
+  detail: string,
+  title?: unknown,
+  sessionId?: string,
+): ResolveSuccess {
+  return { ok: true, urls, detail, title: liveTitle(title), ...(sessionId && { sessionId }) };
 }
 
 export function failed(code: ResolveFailureCode, message: string): ResolveFailure {
   return { ok: false, code, detail: `${code}: ${message}` };
+}
+
+/** A live the lookup found but whose stream needs a cookie that is missing or refused. */
+export function liveWithoutStream(
+  detail: string,
+  title: unknown,
+  sessionId: string,
+  noStream: ResolveFailure,
+): ResolveSuccess {
+  return { ...resolved([], detail, title, sessionId), noStream };
 }
 
 /** A failure whose detail is used as given; the caller owns masking and any prefix. */

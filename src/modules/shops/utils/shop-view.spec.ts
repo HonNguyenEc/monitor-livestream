@@ -1,3 +1,5 @@
+import { AudioState } from '../../../common/enums/audio-state.enum';
+import { CartState } from '../../../common/enums/cart-state.enum';
 import { LiveKind } from '../../../common/enums/live-kind.enum';
 import { JobState } from '../../../common/enums/job-state.enum';
 import { LiveStatus } from '../../../common/enums/live-status.enum';
@@ -33,7 +35,24 @@ describe('toShopRow', () => {
       title: null,
       live_kind: null,
       live_kind_by: null,
+      cart: null,
+      audio: null,
     });
+  });
+
+  it('carries the cart it is given', () => {
+    const cart = {
+      state: CartState.OK,
+      count: 3,
+      pinned_item_id: '9',
+      pinned_item_name: 'Serum',
+      missing_item_ids: [],
+      extra_item_ids: [],
+      compared: true,
+      checked_at: '2026-11-23T01:00:00.000Z',
+    };
+
+    expect(toShopRow(SHOP, {}, IDLE_DETECTION, NO_KIND, cart).cart).toBe(cart);
   });
 
   it('reports the detection state of a running job', () => {
@@ -51,6 +70,7 @@ describe('toShopRow', () => {
         framePath: 'C:\\frames\\a.jpg',
         frameAtMs: 1234,
         title: 'POSY LIVE_23.11_AI',
+        audio: null,
       },
       { kind: LiveKind.AI, by: 'brand-live-date-ai' },
     );
@@ -66,7 +86,18 @@ describe('toShopRow', () => {
       title: 'POSY LIVE_23.11_AI',
       live_kind: 'ai',
       live_kind_by: 'brand-live-date-ai',
+      cart: null,
+      audio: null,
     });
+  });
+
+  it('shows the audio only while the job runs and sees the live', () => {
+    const audio = { state: AudioState.SILENT, mean_db: -80, checked_at: 'now' };
+    const live = { ...IDLE_DETECTION, jobState: JobState.PLAYING, status: LiveStatus.LIVE, audio };
+
+    expect(toShopRow(SHOP, {}, live, NO_KIND).audio).toEqual(audio);
+    expect(toShopRow(SHOP, {}, { ...live, status: LiveStatus.OFFLINE }, NO_KIND).audio).toBeNull();
+    expect(toShopRow(SHOP, {}, { ...live, jobState: JobState.STOPPED }, NO_KIND).audio).toBeNull();
   });
 
   it('has no frame url while the frame time is unknown', () => {

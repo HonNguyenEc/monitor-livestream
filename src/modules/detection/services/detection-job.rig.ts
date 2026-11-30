@@ -34,6 +34,7 @@ export interface Rig {
   available: jest.Mock<Promise<boolean>, []>;
   channel: jest.Mock<Promise<Channel | undefined>, [string]>;
   toResolveRequest: jest.Mock;
+  cart: { track: jest.Mock; drop: jest.Mock };
   epoch: { value: number };
   onAirBrands: Set<string>;
   directory: { channelsSettled: boolean };
@@ -47,6 +48,7 @@ export function rig(channel: Channel = tiktok): Rig {
   const available = jest.fn<Promise<boolean>, []>().mockResolvedValue(true);
   const channelOf = jest.fn<Promise<Channel | undefined>, [string]>().mockResolvedValue(channel);
   const toResolveRequest = jest.fn(async (c: Channel) => ({ key: c.key, platform: c.platform }));
+  const cart = { track: jest.fn(), drop: jest.fn() };
   const epoch = { value: 1 };
   const onAirBrands = new Set<string>();
   const directory = { channel: channelOf, toResolveRequest, channelsSettled: true };
@@ -57,6 +59,7 @@ export function rig(channel: Channel = tiktok): Rig {
     resolver: { resolve },
     settings: { get: () => Promise.resolve({ detector: Detector.FFMPEG }) },
     detectors: [detector],
+    cart,
     loginEpoch: () => epoch.value,
     isOnAir: (brandId: string) => onAirBrands.has(brandId),
     framePathOf: () => FRAME_PATH,
@@ -70,6 +73,7 @@ export function rig(channel: Channel = tiktok): Rig {
     available,
     channel: channelOf,
     toResolveRequest,
+    cart,
     epoch,
     onAirBrands,
     directory,
@@ -78,4 +82,3 @@ export function rig(channel: Channel = tiktok): Rig {
 }
 
 export const advance = (ms: number): Promise<void> => jest.advanceTimersByTimeAsync(ms);
-

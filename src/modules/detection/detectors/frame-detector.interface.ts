@@ -1,5 +1,6 @@
 import { Detector } from '../../../common/enums/detector.enum';
 import { Channel } from '../../shops';
+import type { AudioDto } from '../../shops/dtos/audio.dto';
 
 /** How a detector run ended; the job turns each into a verdict or a job state. */
 export enum DetectorEnd {
@@ -19,6 +20,8 @@ export interface DetectorReport {
   checking(): void;
   /** A real frame was seen, so the channel is live. `hasImage` (default true) says whether `framePath` holds its picture now; false keeps the previous one. */
   frame(hasImage?: boolean): void;
+  /** The latest sound level of the stream. */
+  audio(audio: AudioDto): void;
 }
 
 export interface DetectorRun {

@@ -92,6 +92,8 @@ describe('Backend sync (e2e)', () => {
       title: null,
       live_kind: 'ai',
       live_kind_by: 'schedule',
+      cart: null,
+      audio: null,
     });
   });
 

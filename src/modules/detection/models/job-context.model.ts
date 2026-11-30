@@ -1,3 +1,4 @@
+import { CartPoller } from '../../cart';
 import { LayoutSettingsStore } from '../../settings';
 import { DetectionStateStore } from '../../detection-state';
 import { ResolverService } from '../../resolvers';
@@ -11,6 +12,7 @@ export interface JobContext {
   resolver: ResolverService;
   settings: LayoutSettingsStore;
   detectors: readonly FrameDetector[];
+  cart: CartPoller;
   /** The login epoch now; a backend channel's job ends when it differs from the one the job started under. */
   loginEpoch: () => number;
   /** Whether the brand has a schedule on air now. */

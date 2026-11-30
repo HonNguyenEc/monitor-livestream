@@ -18,10 +18,10 @@ describe('FfmpegFrameGrabber', () => {
   let destination: string;
   let run: jest.SpyInstance<Promise<RunResult>, Parameters<typeof hiddenProcess.runHidden>>;
 
-  /** Stands in for ffmpeg: writes `content` to the output argument, the last one. */
+  /** Stands in for ffmpeg: writes `content` to the frame output, the argument after `-frames:v 1`. */
   const ffmpegWrites = (content: string, result: RunResult = OK): void => {
     run.mockImplementation(async (_file, args) => {
-      await writeFile(args[args.length - 1], content);
+      await writeFile(args[args.indexOf('-frames:v') + 2], content);
       return result;
     });
   };
@@ -55,15 +55,63 @@ describe('FfmpegFrameGrabber', () => {
     const [, args, options] = run.mock.calls[0];
     expect(args).toEqual(expect.arrayContaining(['-frames:v', '1', '-i', 'https://cdn/x.flv']));
     expect(args).toContain('-rw_timeout');
-    expect(args[args.length - 1]).not.toBe(destination);
-    expect(options.timeoutMs).toBe(20_000);
+    expect(args).not.toContain(destination);
+    expect(options.timeoutMs).toBe(23_000);
+  });
+
+  it('measures the first 3 s of sound in the same invocation, keeping the audio output', async () => {
+    ffmpegWrites('JPEG');
+
+    await grabber.grab('https://cdn/x.flv', destination, live());
+
+    const [, args] = run.mock.calls[0];
+    expect(args.slice(args.indexOf('-frames:v') + 3)).toEqual([
+      '-map',
+      '0:a:0?',
+      '-af',
+      'volumedetect',
+      '-t',
+      '3',
+      '-f',
+      'null',
+      '-',
+    ]);
+    expect(args).not.toContain('-vn');
+  });
+
+  it('hands the volumedetect reading of a finished grab to onAudio, null without audio', async () => {
+    const onAudio = jest.fn();
+    ffmpegWrites('JPEG', {
+      ...OK,
+      stderr: [
+        '[Parsed_volumedetect_0 @ 0x1] mean_volume: -41.5 dB',
+        '[Parsed_volumedetect_0 @ 0x1] max_volume: -38.4 dB',
+      ].join('\n'),
+    });
+    await grabber.grab('u', destination, live(), onAudio);
+    ffmpegWrites('JPEG');
+    await grabber.grab('u', destination, live(), onAudio);
+    ffmpegWrites('JPEG', { ...OK, exitCode: 1 });
+    await grabber.grab('u', destination, live(), onAudio);
+
+    expect(onAudio.mock.calls).toEqual([[{ meanDb: -41.5 }], [null], [null]]);
+  });
+
+  it('counts a non-zero exit that wrote a frame as a frame, with audio unknown', async () => {
+    const onAudio = jest.fn();
+    ffmpegWrites('JPEG', { ...OK, exitCode: 1, stderr: 'audio decode error' });
+
+    expect(await grabber.grab('u', destination, live(), onAudio)).toBe(GrabOutcome.FRAME);
+
+    expect(await readFile(destination, 'utf8')).toBe('JPEG');
+    expect(onAudio).toHaveBeenCalledWith(null);
   });
 
   it('keeps the previous frame when ffmpeg fails or writes nothing', async () => {
     await mkdir(join(dir, 'frames', 'k'), { recursive: true });
     await writeFile(destination, 'OLD');
 
-    ffmpegWrites('partial', { ...OK, exitCode: 1 });
+    ffmpegWrites('', { ...OK, exitCode: 1 });
     expect(await grabber.grab('u', destination, live())).toBe(GrabOutcome.NO_FRAME);
     ffmpegWrites('');
     expect(await grabber.grab('u', destination, live())).toBe(GrabOutcome.NO_FRAME);
@@ -77,7 +125,7 @@ describe('FfmpegFrameGrabber', () => {
   it('writes nothing for a grab that was aborted', async () => {
     const controller = new AbortController();
     run.mockImplementation(async (_file, args) => {
-      await writeFile(args[args.length - 1], 'JPEG');
+      await writeFile(args[args.indexOf('-frames:v') + 2], 'JPEG');
       controller.abort();
       return { ...OK, exitCode: null };
     });
@@ -134,6 +182,26 @@ describe('FfmpegFrameGrabber', () => {
     const text = String(log.mock.calls[0][0]);
     expect(text).toContain('Connection refused');
     expect(text).not.toContain('streamkey');
+    log.mockRestore();
+  });
+
+  it('keeps the failure in the log excerpt behind a long volumedetect histogram', async () => {
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+    const histogram = Array.from(
+      { length: 60 },
+      (_, i) => `[Parsed_volumedetect_0 @ 0x1] histogram_${i}db: 1`,
+    );
+    run.mockResolvedValue({
+      exitCode: 1,
+      stdout: '',
+      stderr: [...histogram, 'Connection refused'].join(String.fromCharCode(10)),
+      timedOut: false,
+    });
+
+    await grabber.grab('u', destination, live());
+
+    expect(String(log.mock.calls[0][0])).toContain('Connection refused');
+    expect(String(log.mock.calls[0][0])).not.toContain('histogram');
     log.mockRestore();
   });
 });

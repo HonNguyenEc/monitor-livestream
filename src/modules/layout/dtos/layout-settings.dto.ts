@@ -52,4 +52,8 @@ export class LayoutSettingsDto {
 
   @IsBoolean()
   show_mpv: boolean;
+
+  /** Mean level below this, in dBFS, counts as silent. */
+  @IsInt()
+  audio_silent_mean_db: number;
 }

@@ -3,7 +3,7 @@ import { Platform } from '../../../common/enums/platform.enum';
 import { DEFAULT_RESOLVE_TIMEOUT_MS } from '../constants/resolver.constants';
 import { ResolveFailureCode } from '../enums/resolve-failure-code.enum';
 import { ResolveRequest } from '../models/resolve-request.model';
-import { ResolveResult } from '../models/resolve-result.model';
+import { ResolveFailure, ResolveResult } from '../models/resolve-result.model';
 import {
   infoBadCode,
   infoHttp403,
@@ -48,9 +48,12 @@ describe('ShopeeSellerCenterResolver', () => {
   });
 
   const detailOf = (result: ResolveResult): string => result.detail;
+  /** Why a live has no stream: the live is still reported, its failure rides along. */
+  const noStreamOf = (result: ResolveResult): ResolveFailure | undefined =>
+    result.ok ? result.noStream : undefined;
 
-  it('fails with missing_cookie and calls nothing', async () => {
-    const result = await resolver.resolve({ ...REQUEST, cookie: undefined });
+  it('fails with missing_cookie and calls nothing when there is no cookie and no user id', async () => {
+    const result = await resolver.resolve({ ...REQUEST, cookie: undefined, userId: undefined });
     expect(result).toEqual({
       ok: false,
       code: ResolveFailureCode.MISSING_COOKIE,
@@ -66,6 +69,7 @@ describe('ShopeeSellerCenterResolver', () => {
       urls: [STREAM_URL],
       detail: `session ${SESSION_ID} via Seller Center (${SESSION_TITLE})`,
       title: SESSION_TITLE,
+      sessionId: String(SESSION_ID),
     });
     expect(client.ongoingLive).toHaveBeenCalledWith(USER_ID, expect.any(Number), undefined);
     expect(client.sessionInfo).toHaveBeenCalledWith(
@@ -170,7 +174,9 @@ describe('ShopeeSellerCenterResolver', () => {
 
   it('fails with auth_failed on a non-200 status', async () => {
     client.sessionInfo.mockResolvedValue(infoHttp403());
-    expect(detailOf(await resolver.resolve(REQUEST))).toBe(
+    const result = await resolver.resolve(REQUEST);
+    expect(result.ok).toBe(true);
+    expect(noStreamOf(result)?.detail).toBe(
       'seller_center_auth_failed: http 403 forbidden; Seller Center login expired?',
     );
   });
@@ -189,7 +195,9 @@ describe('ShopeeSellerCenterResolver', () => {
 
   it('fails with auth_failed on a non-zero code', async () => {
     client.sessionInfo.mockResolvedValue(infoBadCode());
-    expect(detailOf(await resolver.resolve(REQUEST))).toBe(
+    const result = await resolver.resolve(REQUEST);
+    expect(result.ok).toBe(true);
+    expect(noStreamOf(result)?.detail).toBe(
       'seller_center_auth_failed: http 200 expired; Seller Center login expired?',
     );
   });
@@ -243,7 +251,7 @@ describe('ShopeeSellerCenterResolver', () => {
       status: 200,
       data: { code: 1, msg: 'bad token=abc123 see https://x.example/p?sig=1' },
     });
-    const detail = detailOf(await resolver.resolve(REQUEST));
+    const detail = noStreamOf(await resolver.resolve(REQUEST))?.detail;
     expect(detail).toBe(
       'seller_center_auth_failed: http 200 bad token=[redacted] see [url]; Seller Center login expired?',
     );
@@ -275,7 +283,7 @@ describe('ShopeeSellerCenterResolver', () => {
 
   it('keeps the HTTP status for a non-JSON error page from session info', async () => {
     client.sessionInfo.mockResolvedValue({ status: 403, data: {}, invalidBody: true });
-    expect(detailOf(await resolver.resolve(REQUEST))).toBe(
+    expect(noStreamOf(await resolver.resolve(REQUEST))?.detail).toBe(
       'seller_center_auth_failed: http 403 ; Seller Center login expired?',
     );
   });
@@ -313,6 +321,90 @@ describe('ShopeeSellerCenterResolver', () => {
     },
   );
 
+  describe('without a usable cookie', () => {
+    const NO_COOKIE = { ...REQUEST, cookie: undefined };
+
+    it('reports a live from the public lookup alone, with its title and session id and no stream', async () => {
+      const result = await resolver.resolve(NO_COOKIE);
+      expect(result).toMatchObject({
+        ok: true,
+        urls: [],
+        title: SESSION_TITLE,
+        sessionId: String(SESSION_ID),
+        noStream: { ok: false, code: ResolveFailureCode.MISSING_COOKIE },
+      });
+      expect(client.ongoingLive).toHaveBeenCalledWith(USER_ID, expect.any(Number), undefined);
+      expect(client.sessionInfo).not.toHaveBeenCalled();
+      expect(client.loginUserId).not.toHaveBeenCalled();
+    });
+
+    it('reports not_live when the lookup finds no ongoing live', async () => {
+      client.ongoingLive.mockResolvedValue(ongoingNone());
+      expect(await resolver.resolve(NO_COOKIE)).toMatchObject({
+        ok: false,
+        code: ResolveFailureCode.NOT_LIVE,
+      });
+    });
+
+    it('reports a failed lookup as ongoing_lookup_failed', async () => {
+      client.ongoingLive.mockResolvedValue(ongoingErrCode());
+      expect(await resolver.resolve(NO_COOKIE)).toMatchObject({
+        ok: false,
+        code: ResolveFailureCode.ONGOING_LOOKUP_FAILED,
+      });
+    });
+
+    it('reports a network error of the lookup as shopee_request_failed', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      client.ongoingLive.mockRejectedValue(networkError('offline'));
+      expect(await resolver.resolve(NO_COOKIE)).toMatchObject({
+        ok: false,
+        code: ResolveFailureCode.SHOPEE_REQUEST_FAILED,
+      });
+    });
+
+    it('falls back to the same live status when Seller Center rejects the cookie', async () => {
+      client.sessionInfo.mockResolvedValue(infoHttp403());
+      expect(await resolver.resolve(REQUEST)).toMatchObject({
+        ok: true,
+        urls: [],
+        title: SESSION_TITLE,
+        sessionId: String(SESSION_ID),
+        noStream: { code: ResolveFailureCode.SELLER_CENTER_AUTH_FAILED },
+      });
+    });
+
+    it('does not send a refused cookie again while it is unchanged, and tries a changed one', async () => {
+      client.sessionInfo.mockResolvedValue(infoHttp403());
+      const refused = await resolver.resolve(REQUEST);
+      expect(client.sessionInfo).toHaveBeenCalledTimes(1);
+
+      const again = await resolver.resolve(REQUEST);
+      expect(client.sessionInfo).toHaveBeenCalledTimes(1);
+      expect(again).toMatchObject({
+        ok: true,
+        urls: [],
+        sessionId: String(SESSION_ID),
+        noStream: { code: ResolveFailureCode.SELLER_CENTER_AUTH_FAILED },
+      });
+      expect(JSON.stringify(again)).not.toContain(TEST_COOKIE);
+      expect(refused.ok).toBe(true);
+
+      client.sessionInfo.mockResolvedValue(liveInfo());
+      const changed = await resolver.resolve({ ...REQUEST, cookie: `${TEST_COOKIE}x` });
+      expect(client.sessionInfo).toHaveBeenCalledTimes(2);
+      expect(changed).toMatchObject({ ok: true, urls: [STREAM_URL] });
+    });
+
+    it('reports a cookie with unsendable characters as a live with invalid_cookie', async () => {
+      expect(await resolver.resolve({ ...REQUEST, cookie: 'abc\r\ndef' })).toMatchObject({
+        ok: true,
+        urls: [],
+        noStream: { code: ResolveFailureCode.INVALID_COOKIE },
+      });
+    });
+  });
+
   describe('cookie validation', () => {
     it('trims a trailing newline and forwards the clean cookie', async () => {
       await resolver.resolve({ ...REQUEST, cookie: `${TEST_COOKIE}\n` });
@@ -328,14 +420,14 @@ describe('ShopeeSellerCenterResolver', () => {
       ['an embedded CR/LF', `abc\r\ndef`],
       ['a non-Latin1 character', 'abc\u1ea1'],
     ])('fails with invalid_cookie for %s without echoing the value', async (_name, cookie) => {
-      const result = await resolver.resolve({ ...REQUEST, cookie });
+      const result = await resolver.resolve({ ...REQUEST, userId: undefined, cookie });
       expect(result).toMatchObject({ ok: false, code: ResolveFailureCode.INVALID_COOKIE });
       expect(result.detail).not.toContain('abc');
       expect(client.ongoingLive).not.toHaveBeenCalled();
     });
 
     it('treats a whitespace-only cookie as missing', async () => {
-      const result = await resolver.resolve({ ...REQUEST, cookie: ' \n' });
+      const result = await resolver.resolve({ ...REQUEST, userId: undefined, cookie: ' \n' });
       expect(result).toMatchObject({ code: ResolveFailureCode.MISSING_COOKIE });
     });
   });

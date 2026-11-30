@@ -68,4 +68,29 @@ describe('Layout settings persistence (e2e)', () => {
 
     expect(settings).toMatchObject({ gap: 100, width: 0, height: 0 });
   });
+
+  it('clamps the silent threshold instead of refusing it', async () => {
+    const app = await createTestApp({ dataDir });
+
+    const low = await callApi(app, 'PUT', '/settings/layout', { audio_silent_mean_db: -500 });
+    const high = await callApi(app, 'PUT', '/settings/layout', { audio_silent_mean_db: 5 });
+    await app.close();
+
+    expect(low.json().settings).toMatchObject({ audio_silent_mean_db: -120 });
+    expect(high.json().settings).toMatchObject({ audio_silent_mean_db: -30 });
+  });
+
+  it('accepts and ignores the retired clipping key', async () => {
+    const app = await createTestApp({ dataDir });
+
+    const response = await callApi(app, 'PUT', '/settings/layout', {
+      audio_silent_mean_db: -70,
+      audio_clipping_peak_db: -3,
+    });
+    await app.close();
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().settings).toMatchObject({ audio_silent_mean_db: -70 });
+    expect(response.json().settings).not.toHaveProperty('audio_clipping_peak_db');
+  });
 });

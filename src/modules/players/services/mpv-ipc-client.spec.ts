@@ -96,6 +96,26 @@ describe('MpvIpcClient', () => {
     expect(await client.framesShown()).toBe(0);
   });
 
+  it('reads the audio filter metadata map, and null while it is unavailable', async () => {
+    const path = uniquePipe();
+    let available = true;
+    server = await startFakeMpv(path, (request, socket) =>
+      reply(
+        socket,
+        request,
+        available
+          ? { error: 'success', data: { 'lavfi.astats.Overall.RMS_level': '-41.5' } }
+          : { error: 'property unavailable' },
+      ),
+    );
+    client = new MpvIpcClient(path, FAST);
+    await client.connect();
+
+    expect(await client.audioMetadata()).toEqual({ 'lavfi.astats.Overall.RMS_level': '-41.5' });
+    available = false;
+    expect(await client.audioMetadata()).toBeNull();
+  });
+
   it('matches replies by request_id and skips events and split lines', async () => {
     const path = uniquePipe();
     const held: Array<[Request, Socket]> = [];

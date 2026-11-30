@@ -1,3 +1,4 @@
+import { AudioState } from '../../../common/enums/audio-state.enum';
 import { ErrorCode } from '../../../common/constants/error-codes.constants';
 import { JobState } from '../../../common/enums/job-state.enum';
 import { LiveStatus } from '../../../common/enums/live-status.enum';
@@ -92,6 +93,118 @@ describe('DetectionJob', () => {
       title: 'POSY LIVE_23.11_AI',
     });
     expect(detect.mock.calls[0][0]).toMatchObject({ url: STREAM, framePath: FRAME_PATH });
+  });
+
+  describe('live cart', () => {
+    const cartChannel: Channel = { ...backend, brandId: 'brand-1' };
+    const liveDetector = (rigged: Rig): void => {
+      rigged.detect.mockImplementation(async ({ report, signal }) => {
+        report.frame();
+        await new Promise((done) => signal.addEventListener('abort', done));
+        return DetectorEnd.STOPPED;
+      });
+    };
+
+    it('tracks the unmasked session id of a live backend channel and drops it when the job stops', async () => {
+      const rigged = begin(cartChannel);
+      rigged.resolve.mockResolvedValue(resolved([STREAM], 'ok', 'T', 'session-123'));
+      liveDetector(rigged);
+
+      rigged.job.start();
+      await advance(0);
+
+      expect(rigged.cart.track).toHaveBeenCalledWith(cartChannel.key, {
+        brandId: 'brand-1',
+        sessionId: 'session-123',
+      });
+      rigged.cart.drop.mockClear();
+      rigged.job.stop();
+      expect(rigged.cart.drop).toHaveBeenCalledWith(cartChannel.key);
+    });
+
+    it('never tracks a live without a resolved session id, nor a channel that is not a backend one', async () => {
+      const noSession = begin(cartChannel);
+      noSession.resolve.mockResolvedValue(resolved([STREAM], 'ok'));
+      liveDetector(noSession);
+      noSession.job.start();
+      await advance(0);
+      expect(noSession.cart.track).not.toHaveBeenCalled();
+      noSession.job.stop();
+      await noSession.job.finished;
+
+      const manual = begin(shopee);
+      manual.resolve.mockResolvedValue(resolved([STREAM], 'ok', 'T', 'session-123'));
+      liveDetector(manual);
+      manual.job.start();
+      await advance(0);
+      expect(manual.cart.track).not.toHaveBeenCalled();
+    });
+
+    it('tracks a live manual Shopee channel by shop id, but not one without or a TikTok one', async () => {
+      const branded: Channel = { ...shopee, shopId: 55, scheduleBrandId: 'brand-9' };
+      const withBrand = begin(branded);
+      withBrand.resolve.mockResolvedValue(resolved([STREAM], 'ok', 'T', '123456'));
+      liveDetector(withBrand);
+      withBrand.job.start();
+      await advance(0);
+      expect(withBrand.cart.track).toHaveBeenCalledWith(branded.key, {
+        shopId: 55,
+        sessionId: '123456',
+      });
+      withBrand.job.stop();
+      await withBrand.job.finished;
+
+      const noShop = begin({ ...shopee, scheduleBrandId: 'brand-9' });
+      noShop.resolve.mockResolvedValue(resolved([STREAM], 'ok', 'T', '123456'));
+      liveDetector(noShop);
+      noShop.job.start();
+      await advance(0);
+      expect(noShop.cart.track).not.toHaveBeenCalled();
+      noShop.job.stop();
+      await noShop.job.finished;
+
+      const tiktokBranded = begin({ ...tiktok, shopId: 55 });
+      tiktokBranded.resolve.mockResolvedValue(resolved([STREAM], 'ok', 'T', '123456'));
+      liveDetector(tiktokBranded);
+      tiktokBranded.job.start();
+      await advance(0);
+      expect(tiktokBranded.cart.track).not.toHaveBeenCalled();
+    });
+
+    it('does not track a write that lands after the login changed', async () => {
+      const rigged = begin(cartChannel);
+      rigged.resolve.mockResolvedValue(resolved([STREAM], 'ok', 'T', 'session-123'));
+      rigged.detect.mockImplementation(async ({ report, signal }) => {
+        rigged.epoch.value += 1;
+        report.frame();
+        await new Promise((done) => signal.addEventListener('abort', done));
+        return DetectorEnd.STOPPED;
+      });
+
+      rigged.job.start();
+      await advance(0);
+
+      expect(rigged.cart.track).not.toHaveBeenCalled();
+      expect(rigged.cart.drop).toHaveBeenCalledWith(cartChannel.key);
+    });
+
+    it('drops the cart once the channel is not live any more', async () => {
+      const rigged = begin(cartChannel);
+      rigged.resolve
+        .mockResolvedValueOnce(resolved([STREAM], 'ok', 'T', 'session-123'))
+        .mockResolvedValue(NOT_LIVE);
+      rigged.detect.mockImplementation(async ({ report }) => {
+        report.frame();
+        return DetectorEnd.LOST_FRAMES;
+      });
+
+      rigged.job.start();
+      await advance(300 * SECOND);
+
+      expect(rigged.cart.track).toHaveBeenCalled();
+      expect(rigged.cart.drop).toHaveBeenCalledWith(cartChannel.key);
+      expect(rigged.store.get(cartChannel.key).status).not.toBe(LiveStatus.LIVE);
+    });
   });
 
   it('clears the title of a live that ended once an attempt finds the channel not live', async () => {
@@ -481,6 +594,44 @@ describe('DetectionJob', () => {
       await advance(0);
 
       expect(job.streamUrl).toBe(STREAM);
+    });
+  });
+
+  describe('audio', () => {
+    const audio = { state: AudioState.OK, mean_db: -30, checked_at: 'now' };
+
+    it('keeps the audio while live and drops it when the channel is not live any more', async () => {
+      const { job, store, resolve, detect } = begin();
+      resolve.mockResolvedValueOnce(resolved([STREAM], 'ok', 'T')).mockResolvedValue(NOT_LIVE);
+      detect.mockImplementation(async ({ report }) => {
+        report.frame();
+        report.audio(audio);
+        return DetectorEnd.LOST_FRAMES;
+      });
+
+      job.start();
+      await advance(0);
+      expect(store.get(tiktok.key).audio).toEqual(audio);
+
+      await advance(60 * SECOND);
+      expect(store.get(tiktok.key).status).not.toBe(LiveStatus.LIVE);
+      expect(store.get(tiktok.key).audio).toBeNull();
+    });
+
+    it('drops an audio that arrives before the first frame made the channel live', async () => {
+      const { job, store, resolve, detect } = begin();
+      resolve.mockResolvedValue(resolved([STREAM], 'ok', 'T'));
+      detect.mockImplementation(async ({ report, signal }) => {
+        report.checking();
+        report.audio(audio);
+        await new Promise((done) => signal.addEventListener('abort', done));
+        return DetectorEnd.STOPPED;
+      });
+
+      job.start();
+      await advance(0);
+
+      expect(store.get(tiktok.key).audio).toBeNull();
     });
   });
 });

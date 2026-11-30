@@ -1100,6 +1100,105 @@
           "human"
         ]
       },
+      "CartState": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "empty",
+          "missing_items",
+          "unknown"
+        ]
+      },
+      "CartDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CartState"
+              }
+            ]
+          },
+          "count": {
+            "type": "number",
+            "description": "Products in the cart at the last good poll."
+          },
+          "pinned_item_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "pinned_item_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "missing_item_ids": {
+            "description": "In the scheduled item set, not in the cart; meaningful only when `compared` is true, else empty.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "extra_item_ids": {
+            "description": "In the cart, not in the scheduled item set; meaningful only when `compared` is true, else empty.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "compared": {
+            "type": "boolean",
+            "description": "False when the backend had no complete item set to compare with."
+          },
+          "checked_at": {
+            "type": "string",
+            "description": "Time of the last good poll."
+          }
+        },
+        "required": [
+          "state",
+          "count",
+          "pinned_item_id",
+          "pinned_item_name",
+          "missing_item_ids",
+          "extra_item_ids",
+          "compared",
+          "checked_at"
+        ]
+      },
+      "AudioState": {
+        "type": "string",
+        "enum": [
+          "silent",
+          "ok",
+          "unknown"
+        ]
+      },
+      "AudioDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AudioState"
+              }
+            ]
+          },
+          "mean_db": {
+            "type": "number",
+            "nullable": true,
+            "description": "Mean (RMS) level over the measurement window in dBFS, -120 at the lowest; null when the state is `unknown`."
+          },
+          "checked_at": {
+            "type": "string",
+            "description": "Time of the last measurement; of the last attempt while the state is `unknown`."
+          }
+        },
+        "required": [
+          "state",
+          "mean_db",
+          "checked_at"
+        ]
+      },
       "ShopRowDto": {
         "type": "object",
         "properties": {
@@ -1123,6 +1222,26 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/LiveKind"
+              }
+            ]
+          },
+          "cart": {
+            "nullable": true,
+            "description": "Cart and pinned product of the live; null when the channel is not checked (Live cart).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CartDto"
+              }
+            ]
+          },
+          "audio": {
+            "nullable": true,
+            "description": "Sound level of the live at the last check; null when not measured (Audio level).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AudioDto"
               }
             ]
           },
@@ -1211,6 +1330,8 @@
           "source",
           "reason_code",
           "live_kind",
+          "cart",
+          "audio",
           "key",
           "platform",
           "label",
@@ -1391,6 +1512,26 @@
               }
             ]
           },
+          "cart": {
+            "nullable": true,
+            "description": "Cart and pinned product of the live; null when the channel is not checked (Live cart).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CartDto"
+              }
+            ]
+          },
+          "audio": {
+            "nullable": true,
+            "description": "Sound level of the live at the last check; null when not measured (Audio level).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AudioDto"
+              }
+            ]
+          },
           "key": {
             "type": "string"
           },
@@ -1504,6 +1645,8 @@
           "source",
           "reason_code",
           "live_kind",
+          "cart",
+          "audio",
           "key",
           "platform",
           "label",
@@ -1889,6 +2032,10 @@
           },
           "show_mpv": {
             "type": "boolean"
+          },
+          "audio_silent_mean_db": {
+            "type": "number",
+            "description": "Mean level below this, in dBFS, counts as silent."
           }
         },
         "required": [
@@ -1904,7 +2051,8 @@
           "live_only",
           "ontop",
           "detector",
-          "show_mpv"
+          "show_mpv",
+          "audio_silent_mean_db"
         ]
       },
       "ScreenAreaDto": {
@@ -2105,6 +2253,10 @@
           },
           "show_mpv": {
             "type": "boolean"
+          },
+          "audio_silent_mean_db": {
+            "type": "number",
+            "description": "Mean level below this, in dBFS, counts as silent."
           }
         }
       },
@@ -2177,10 +2329,38 @@
             "nullable": true,
             "description": "What decided `live_kind`: `schedule`, the id of the AI title rule, or `title` when no rule matched."
           },
+          "cart_state": {
+            "nullable": true,
+            "description": "`cart.state` of the channel's row; null when its cart is not checked.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CartState"
+              }
+            ]
+          },
+          "audio_state": {
+            "nullable": true,
+            "description": "`audio.state` of the channel's row; null when it is not measured.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AudioState"
+              }
+            ]
+          },
           "url": {
             "type": "string",
             "nullable": true,
             "description": "Signed HTTP-FLV URL of a live shop; it expires, so refresh it when playback fails."
+          },
+          "pinned_item_name": {
+            "type": "string",
+            "nullable": true,
+            "description": "`cart.pinned_item_name` of the channel's row."
+          },
+          "audio_mean_db": {
+            "type": "number",
+            "nullable": true,
+            "description": "`audio.mean_db` of the channel's row: the level the silent verdict uses; null when it is not measured."
           }
         },
         "required": [
@@ -2191,7 +2371,11 @@
           "visible",
           "title",
           "live_kind_by",
-          "url"
+          "cart_state",
+          "audio_state",
+          "url",
+          "pinned_item_name",
+          "audio_mean_db"
         ]
       },
       "WallResponseDto": {

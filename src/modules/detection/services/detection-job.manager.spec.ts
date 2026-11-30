@@ -7,6 +7,7 @@ import { Platform } from '../../../common/enums/platform.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { framePathOf } from '../../../config/runtime-artifacts';
 import { BackendSyncStore } from '../../backend';
+import { CartPoller } from '../../cart';
 import { ClusterWindowService } from '../../cluster-window';
 import { DetectionStateStore } from '../../detection-state';
 import { ResolveFailureCode } from '../../resolvers/enums/resolve-failure-code.enum';
@@ -87,6 +88,7 @@ describe('DetectionJobManager', () => {
       } as unknown as BackendSyncStore,
       DATA_DIR,
       clusterWindow as unknown as ClusterWindowService,
+      { drop: jest.fn(), track: jest.fn() } as unknown as CartPoller,
     );
   });
   afterEach(async () => {

@@ -16,4 +16,5 @@ export interface LayoutSettings {
   ontop: boolean;
   detector: Detector;
   show_mpv: boolean;
+  audio_silent_mean_db: number;
 }

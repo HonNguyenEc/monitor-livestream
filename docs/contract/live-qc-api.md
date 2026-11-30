@@ -156,10 +156,12 @@ Every non-2xx response has the same envelope as livestream-backend, so `getDetai
 | `platform`  | `tiktok`, `shopee`                                                                                                                                                                  |
 | `source`    | `manual` (row of the backend channel table), `brand_tiktok` (TikTok channel derived from a brand's `tiktok_configs`, read-only), `backend` (Shopee Open API brand synced from livestream-backend); `local` is gone                                                                                  |
 | `status`    | `live`, `offline` (platform says not live), `unknown` (could not tell), `no_signal` (stream opened but no frames), `checking` (job running, no verdict yet), `not_checked` (no job) |
-| `job_state` | `stopped`, `retrying`, `waiting` (sleeping until `next_check_at` after the platform said not live), `checking_image`, `playing`, `stopping`, `error`                                                                                                             |
+| `job_state` | `stopped`, `retrying`, `waiting` (sleeping until `next_check_at` after the platform said not live, or between two checks of a live whose stream is not available without a cookie), `checking_image`, `playing`, `stopping`, `error`                                                                                                             |
 | `reason_code` | `not_live`, `no_stream_url`, `cookie_missing`, `cookie_invalid`, `cookie_store_unreadable`, `seller_center_no_access`, `invalid_live_url`, `missing_user_id`, `lookup_failed`, `platform_unreachable`, `backend_not_connected`, `backend_error`, `unsupported`, `tool_missing`, `player_failed`, `no_frames`, `internal_error` (see Detection behaviour) |
 | `detector`  | `mpv`, `ffmpeg`                                                                                                                                                                     |
 | `live_kind` | `ai` (our AI avatar hosts the live), `human` |
+| `cart_state` | `ok`, `empty`, `missing_items`, `unknown` (see Live cart) |
+| `audio_state` | `silent`, `ok`, `unknown` (see Audio level) |
 | `aspect`    | `9:16`, `16:9`, `3:4`, `1:1`                                                                                                                                                        |
 
 ## Endpoints
@@ -197,7 +199,7 @@ ShopRow = {
   key: string; platform: Platform; label: string; source: 'manual' | 'brand_tiktok' | 'backend';
   channel_id: string | null;  // id of the backend channel-table row (PATCH / DELETE /live-qc/channels/{id}); null for brand_tiktok and backend rows
   status: Status; job_state: JobState; attempts: number; message: string | null;
-  reason_code: ReasonCode | null;   // why the channel is not live; null when there is nothing to explain (set by detection while a job runs or ended in error)
+  reason_code: ReasonCode | null;   // why the channel is not live; null when there is nothing to explain (set by detection while a job runs or ended in error). A manual Shopee row that is `live` without a stream carries `cookie_missing` or `cookie_invalid` here (see "Shopee live status without a stream")
   checked_at: string | null; live_since: string | null;
   next_check_at: string | null; // ISO time of the next attempt while job_state is `waiting`; null in every other state
   frame_url: string | null;   // path from the host root, e.g. /api/v1/shops/<key>/frame?t=<ms>; null until the first frame
@@ -205,6 +207,25 @@ ShopRow = {
   title: string | null;       // title of the live the running job last resolved (one line, at most 200 characters); null without a job, before its first resolve, for a stream found by yt-dlp, and after the job finds the channel not live (the title is that of the live now)
   live_kind: LiveKind | null; // who hosts the live, see "Live kind"; null when nothing says
   live_kind_by: string | null; // what decided live_kind: `schedule`, the id of the AI title rule, or `title` when no rule matched
+  cart: Cart | null;          // the live's cart and pinned product, see "Live cart"; null = not checked for this channel (Shopee Open API rows and manual Shopee rows with a shop id are checked)
+  audio: Audio | null;        // the live's sound level at the last check, see "Audio level"; null = not measured (no running job, or the channel is not live)
+}
+
+Cart = {
+  state: CartState;                  // the verdict, see "Live cart"
+  count: number;                     // products in the cart at the last good poll
+  pinned_item_id: string | null;     // product pinned in the live now; null when none or when the pin could not be read
+  pinned_item_name: string | null;   // its name; null when the backend could not tell
+  missing_item_ids: string[];        // in the scheduled item set, not in the cart; meaningful only when `compared` is true, else []
+  extra_item_ids: string[];          // in the cart, not in the scheduled item set; meaningful only when `compared` is true, else []
+  compared: boolean;                 // false when the backend had no complete item set to compare with
+  checked_at: string;                // ISO time of the last good poll (the backend's `checked_at`)
+}
+
+Audio = {
+  state: AudioState;         // the verdict, see "Audio level"
+  mean_db: number | null;    // mean (RMS) level over the measurement window in dBFS, -120 at the lowest; null when state is `unknown`
+  checked_at: string;        // ISO time of the last measurement (of the last attempt while state is `unknown`)
 }
 // frame_url is non-null exactly when GET /shops/:key/frame returns an image; its `t` query changes with every new frame.
 // Load the image with GET /shops/:key/frame through the API client, so its base URL (and the dev proxy) applies.
@@ -260,11 +281,13 @@ BackendSession = { access_token: string; refresh_token: string; email?: string; 
 // Anything else is 400 BAD_REQUEST before the backend is called.
 
 LayoutSettings = { enabled; x; y; width; height /* either 0 = full work area */; rows; columns /* 0 = auto */;
-                   gap; aspect: Aspect; live_only; ontop; detector: Detector; show_mpv }
+                   gap; aspect: Aspect; live_only; ontop; detector: Detector; show_mpv;
+                   audio_silent_mean_db }
 // Settings live in mpv_layout.json in the data folder, with the keys and defaults of the Python tool (except `show_mpv`, which defaults to `false`), and are re-read on every call.
 // A saved value is clamped like the Python tool does: x, y -20000..20000; width, height 0..20000 (either under 200 x 150 resets both to 0);
 // rows, columns 0..12; gap 0..100. A missing file reads as the defaults; a file the service cannot read is never overwritten (LAYOUT_FILE_UNREADABLE).
 // A successful PUT restarts running detection jobs only when `detector` or `show_mpv` changed (as the Python tool does), so they pick up the new detector or window mode.
+// audio_silent_mean_db (integer dBFS, default -60, -120..-30) is the threshold of the audio level check (see "Audio level"). A missing key reads as its default and an out-of-range value is clamped, like the other numbers. Changing it restarts nothing: the next measurement uses the new value. The retired key `audio_clipping_peak_db` is still accepted in a `PUT` body and in a stored `mpv_layout.json`, and ignored (never returned or saved back).
 // enabled, x, y, width, height and ontop drive the mpv window (see "mpv window" below); a move or resize of that window by the operator is saved here.
 LayoutSnapshot = { settings: LayoutSettings; screen: Area; area: Area; aspects: Aspect[];
                    detectors: Detector[]; rows; columns; tiles: { key; label; live; visible; title; live_kind; live_kind_by }[] }  // the last three as on ShopRow
@@ -277,7 +300,12 @@ LayoutSnapshot = { settings: LayoutSettings; screen: Area; area: Area; aspects: 
 // visible: false for a tile past rows x columns (tiles are counted in the order listed).
 
 Wall = { settings: { rows; columns; gap; aspect; live_only }; detector: Detector;
-         tiles: { key; label; live; visible; title; live_kind; live_kind_by; url: string | null }[] }  // url: signed HTTP-FLV, expires
+         tiles: { key; label; live; visible; title; live_kind; live_kind_by; url: string | null;
+                  cart_state: CartState | null; pinned_item_name: string | null;
+                  audio_state: AudioState | null; audio_mean_db: number | null }[] }  // url: signed HTTP-FLV, expires
+// cart_state and pinned_item_name are `cart.state` and `cart.pinned_item_name` of the same channel's ShopRow (null when `cart` is null), for the tile badge. The tiles of `GET /settings/layout` do not carry them.
+// audio_state is `audio.state` of the same channel's ShopRow (null when `audio` is null), for the tile warning badge; the detail values stay on the row. The tiles of `GET /settings/layout` do not carry it.
+// audio_mean_db is `audio.mean_db` of the same channel's ShopRow (null when `audio` is null or `unknown`), the level the admin draws as the bar beside the tile's video; it is the very value `silent` is decided on and moves with every audio poll (mpv: about every 2 s; ffmpeg: every 30 s grab).
 ```
 
 ## Detection behaviour
@@ -366,16 +394,30 @@ Wait before the next attempt, by platform (a backend channel counts as `shopee`)
 - A yt-dlp run killed at its timeout is reported as `yt-dlp timed out`.
 - yt-dlp and FFmpeg are looked up in the `tools` folder of the data folder, then (installed copy) the `tools` folder beside the executable, then on PATH; none found is `tool_missing`. The installer ships FFmpeg (a pinned LGPL build) in that `tools` folder, and mpv 0.42.0 in the `mpv` folder beside the executable, which the player lookup checks first; yt-dlp is not shipped. At most 2 yt-dlp processes run at once, and a run that waits for a free slot spends its budget while it waits.
 
+### Shopee live status without a stream
+
+A manual Shopee row with a `shopee_user_id` gets its live status from the public ongoing-live lookup (the one the cookie flow already uses first), which needs no cookie. The stream URL needs the Seller Center session info, which does need one, so without a usable cookie the row shows the status but has no picture.
+
+- **Not live** (the lookup finds no ongoing live): the normal `offline` / `not_live` verdict, `job_state: waiting` and the offline back-off of Detection timing.
+- **Live, and no cookie is stored**: `status: live`, `reason_code: cookie_missing`, `title` and `live_kind` from the lookup's title (the live kind rules apply as for any title), `job_state: waiting` with `next_check_at` 60 s ahead (the job checks the lookup again at that constant cadence; no detector, mpv or FFmpeg is started), `audio: null`, `frame_url: null` (the frame of an earlier run is forgotten and none is taken), `message: null` as always. The admin writes the text from `reason_code`: a Seller Center cookie is needed to see the picture.
+- **Live, and Seller Center refuses the stored cookie** (or the stored cookie has characters a header cannot carry): the same row with `reason_code: cookie_invalid`. The service remembers the cookie it saw refused (in memory) and does not send it again while the stored value is unchanged; a changed cookie is tried at once.
+- **Detector check.** The availability check of the selected detector runs before every attempt, status-only rows included, so with no mpv or FFmpeg installed a cookie-less live also ends in `job_state: error` / `tool_missing`.
+- **Mpv window.** A live row without a stream is not drawn as a live tile.
+- **Cart.** The session id of the lookup is the id the cart check needs, with the row's shop id, so a live row with a `shopee_shop_id` has its `cart` polled as for any live row (Live cart); the cookie is not needed.
+- **Wall.** The row is not a wall tile of `GET /wall`, which lists the live channels that have a stream to play; `GET /settings/layout` keeps listing it as a running job.
+- **Lookup failure** (network, bad body, a non-ok answer): `unknown` / `lookup_failed` or `platform_unreachable`, retried after 15 s, as today. A row without `shopee_user_id` and without a cookie stays `unknown` / `cookie_missing` and waits for a cookie.
+- Once a cookie resolves the stream, the row behaves as before: `checking_image`, `playing`, `audio`, `frame_url`.
+
 ### Reason codes and the verdict table
 
-`reason_code` says why a row is not live (`null` when there is nothing to explain). The service exposes codes only; the admin owns the operator text and the next step (for `cookie_missing` and `cookie_invalid`: update the cookie).
+`reason_code` says why a row is not live (`null` when there is nothing to explain; the one exception is a live Shopee row without a stream, below). The service exposes codes only; the admin owns the operator text and the next step (for `cookie_missing` and `cookie_invalid`: update the cookie).
 
 | `reason_code`             | Meaning                                                              |
 | ------------------------- | -------------------------------------------------------------------- |
 | `not_live`                | The platform says the channel is not live                            |
 | `no_stream_url`           | Live, but no playable stream URL was found                           |
-| `cookie_missing`          | The Shopee channel has no stored Seller Center cookie                |
-| `cookie_invalid`          | Seller Center refused the stored cookie; the operator must update it |
+| `cookie_missing`          | The Shopee channel has no stored Seller Center cookie (on a `live` row: the live is known, its stream is not) |
+| `cookie_invalid`          | Seller Center refused the stored cookie; the operator must update it (on a `live` row: as above) |
 | `cookie_store_unreadable` | `shopee_cookies.json` cannot be read; updating a cookie would fail the same way, so the operator is not asked to |
 | `seller_center_no_access` | The Seller Center account cannot reach this channel                  |
 | `invalid_live_url`        | Never produced now that `live_url` is gone; kept in the enum                             |
@@ -412,6 +454,8 @@ Failed resolve (`ResolveFailureCode`) to `status` / `reason_code`:
 | `unsupported`                                  | `unknown` | `unsupported`             |
 | `cancelled`                                    | none      | none (the job was stopped; never shown) |
 
+A manual Shopee row with a `shopee_user_id` never resolves to `missing_cookie` while the public lookup answers: see "Shopee live status without a stream".
+
 Other outcomes: a `shopee_cookies.json` that cannot be read (`COOKIES_FILE_UNREADABLE` while the job builds its request) is `unknown` / `cookie_store_unreadable`, never `cookie_missing`; no frames in the 20 s check is `no_signal` / `no_frames`; a missing player or FFmpeg is `job_state: error` / `tool_missing`; a launch failure is `job_state: error` / `player_failed`; an unexpected exception is `unknown` / `internal_error` and the job keeps retrying after its normal delay.
 
 ### Lifecycle rules
@@ -427,6 +471,7 @@ The `detector` setting picks how a job tells that a stream shows real frames; a 
 
 - **mpv**: keeps a player on the stream and asks it over its IPC pipe how many video frames it has shown (`estimated-frame-number`). The first frame must come within 20 s (asked once a second; a slow pipe answer does not stretch the window); then every 30 s the count must have grown, or it is a stall. A stall, or a player that exited, records no verdict and the job resolves again. A frame picture is saved with `screenshot-to-file` at the first frame and every 30 s, to a temp file and then renamed. In the first-frame window an IPC error or timeout counts as 0 frames; while playing an IPC error or timeout is unknown, not a stall (an mpv error reply to the count counts as a definite 0 and is not retried): the check is asked again up to 2 more times, 5 s apart, and only three unanswered requests in a row end the run as lost frames (a count that did not grow, or a player that exited, ends it at once; a stop always does). The first retry that saves a run is logged, once per run. A player that exits is noticed at once (Python: at the next 30 s check): before its first frame that is `no_signal` without waiting out the 20 s, later it is lost frames. While it plays, every 30 s check that finds growth reports live again, which moves `checked_at` and `frame_url` (Python reports live once, at the first frame, and only refreshes the picture after). The service logs why a player ended without a frame (its exit code or the IPC failure).
 - mpv command line: `--config-dir` (a folder per channel under `runtime`), `--no-terminal`, `--input-ipc-server` (a new pipe name per launch), `--keep-open=no`, `--title`, then the URL. With `show_mpv` off the player has no window: `--vo=null --ao=null`, plus `--media-controls=no` when it is the bundled mpv or reports version 0.42 or later (older builds refuse the option). With `show_mpv` on and `enabled` on, mpv.exe draws into its tile of the mpv window (`--wid`); otherwise, or when that window cannot start, it opens its own window with `--force-window=yes`. mpv.net is launched with `--process-instance=multi`; it ignores `--vo=null`, so hidden it is muted and still opens its window (as in Python).
+- mpv audio filter: every launch adds `--af=@lvl:lavfi=[astats=metadata=1:reset=100]` (hidden and shown alike) so the level can be read (Audio level).
 
 ### mpv window
 
@@ -440,7 +485,7 @@ As `MpvLayout` and `ContainerWindow` of the Python tool: one desktop window, "Mo
 - A setting change other than `detector` or `show_mpv` does not restart players: a player started before `enabled` changed keeps its window mode until it restarts (as in Python).
 - The window is a hidden Windows PowerShell process hosting WinForms, tracked with the players and stopped with the service.
 - The player is looked up once and remembered (a missing one is looked for again after 30 s, and after a failed launch). No mpv is `job_state: error` / `tool_missing`; a launch that fails is `error` / `player_failed`. Stopping a job closes its IPC and kills the player with its process tree before the stop answers.
-- **ffmpeg**: grabs a frame every 30 s, no player stays connected.
+- **ffmpeg**: grabs a frame every 30 s, no player stays connected. The same invocation also measures the sound (Audio level).
 
 ### Monitor
 
@@ -475,13 +520,49 @@ AI title rules (case-insensitive, after trimming and collapsing whitespace); eac
 
 `title` is what the platform returned on the job's last successful resolve (TikTok room API, Seller Center session info, backend `play_url`). A stream found by yt-dlp has no title. The job clears it when an attempt finds the channel not live, so a live that ended keeps no title; a backend channel is still labelled by its on-air schedule. Ids of rules in use are never renamed.
 
+### Live cart
+
+For a live, the service tells the operator what is in the cart, which product is pinned, and how the cart differs from the item set the backend applies. The facts come from livestream-backend `GET /brands/{brand_id}/livestream/session_cart?session_id=` or `GET /live-qc/session_cart?shop_id=&session_id=` (their contract is in the backend handover note); the service never reads Shopee for this.
+
+- **Scope.** Shopee Open API channels (`source: "backend"`, polled with their own brand through `GET /brands/{brand_id}/livestream/session_cart`) and manual Shopee rows that have a `shopee_shop_id` (polled through `GET /live-qc/session_cart?shop_id=&session_id=`; the brand is not used) are checked. `cart` is `null` for every other row (manual Shopee rows without a shop id, TikTok rows), and `null` means "not checked for this channel", never "empty cart".
+- **When.** A channel is polled only while its detection job sees it live (`status: "live"`, job running), every 90 s. The cart timer is per channel: it starts when the job first reports live and is owned by the cart poller, not by the backend sync loop, so each live job has its own timer, which stops with the job. The first poll runs at once when the job reports live. When the channel is no longer live, the job ends or the backend session ends, `cart` goes back to `null` at once and the next live starts fresh. Reads of `GET /shops` never poll (Reads have no side effects).
+- **Session id.** The id polled is the unmasked one of the resolve that found this live; never the masked value the API shows, and never a schedule's session id unless it is the resolved one. For a backend channel it comes from the backend `play_url` answer; for a manual Shopee row it is the numeric Shopee session id of the Seller Center ongoing-live lookup (the one `sessionInfo` then confirms as live), the public lookup finds it without a cookie, and with a cookie `sessionInfo` then confirms it as live. A live that was not resolved that way (resolve failed, a stream found by another route) is not polled (`cart` stays `null`). When the resolved session id changes while the job stays live, `cart` and the empty counter reset (`cart` is `null` until the first good poll of the new id).
+- **Not checkable.** A `400` (manual `SPIM-` or non-numeric session id) or `403` (out of the account's scope) for a session id, and on the shop route a `404` (no accessible active brand holds that shop) or `409` (several accessible brands hold it), means that id cannot be checked: `cart` is `null` (a cart already held is cleared) and the service does not poll that id again. Polling resumes only with a new session id or a new live, by design: a transient `403` waits for that. A `401` follows the existing token refresh / `BACKEND_NOT_CONNECTED` path and counts as a failed poll.
+- **State.** `cart.state` is decided by the last good poll:
+  - `empty`: the backend said `is_live` with `cart_count` 0 on 2 consecutive polls. The first empty poll alone gives a non-null `cart` with `count` 0 and `state: "unknown"`, which hides the moment right after a live starts or an item set is applied; `empty` can therefore appear at the earliest about 90 s after the first empty poll;
+  - `missing_items`: `compared` is true, `cart_count` is above 0 and `missing_item_ids` is not empty;
+  - `ok`: a usable measurement that is neither, including an mpv window still filling (the values so far are shown; `silent` waits for a full window);
+  - `unknown`: no usable audio, so no warning is raised on a guess: no audio track, or the measurement keeps failing. Then `mean_db` is `null`. An audio-less stream is `unknown`, never `silent`.
+- **Failed poll.** A network error, a `502` from the backend, a `401`, a refused or expired backend session, and a poll where the backend answers `is_live: false` all behave the same: `cart` is not cleared, the last good values stay, `state` becomes `unknown` and `checked_at` keeps the time of the last good poll, so the admin can show how old the data is. None of them counts towards the 2 empty polls, and each resets that count. Before the first good poll `cart` stays `null`. The next good poll restores the state.
+- **`compared`.** Copied from the backend. When it is `false`, `missing_item_ids` and `extra_item_ids` are `[]` and must not be read as "nothing is missing".
+- **`truncated`.** The backend's `truncated` is not exposed. The backend answers a truncated poll with `compared: false` and empty `missing_item_ids` / `extra_item_ids`; the service copies them. A truncated poll is a good poll, so it can be `ok` but never `missing_items` or `empty`; `count` is then a lower bound.
+- **Memory only.** The cart is never written to `channels.json`, `monitor.json` or any other file. It is dropped with the Shopee Open API channels (account switch, `DELETE /backend/session`, a refused refresh), with the job of a manual row, and on a service restart.
+- **Item set.** The set compared against is the backend's choice (the brand's active item set, else the set of the brand's latest active schedule holding this session); the service does not choose or send one.
+- **Pin.** `pinned_item_id` and `pinned_item_name` are `null` when nothing is pinned or when the backend could not read the pin; the admin cannot tell the two apart.
+- **Ids** are strings, in the backend's order, without duplicates.
+
+### Audio level
+
+For a live, the service tells the operator whether its sound is silent. It measures with the process the detector already runs (no extra connection to the platform) and shows a warning only; the level itself reaches the wall tile as `audio_mean_db`. The key names and value formats below were checked on the bundled mpv 0.42 and FFmpeg 7.1 with local test files.
+
+- **Scope.** Every channel with a running job whose `status` is `live`, under either detector. `audio` is `null` for a channel with no running job or that is not live (cleared when the job ends or leaves `live`; kept while it only waits out a retry inside the live grace), and on every service restart. It is memory only, never written to a file.
+- **Units.** `mean_db` is dBFS (0 = digital full scale, lower is quieter), and -120 is the lowest value reported. Both detectors map a level at or below the digital-silence floor to -120: mpv's `-inf`, and FFmpeg's `-91.0` (its `volumedetect` never prints less) become -120, so one threshold rule serves both.
+- **State.** `audio.state` is decided by the thresholds of `PUT /settings/layout` (`audio_silent_mean_db`, default -60):
+  - `silent`: the window `mean_db` is below `audio_silent_mean_db`, over a full window (the sustained rule of the detector, below);
+  - `ok`: a usable measurement that is neither;
+  - `unknown`: the live has no usable measurement: no audio track, the measurement failed or timed out, or the sustained window is not yet filled with samples. Then `mean_db` is `null` and no warning is raised on a guess. An audio-less stream is `unknown`, never `silent`.
+- **mpv detector.** The player carries the filter `@lvl:lavfi=[astats=metadata=1:reset=100]` (astats passes the audio through unchanged, so the sound of a shown player is not affected); astats restarts its statistics every 100 audio frames (about 2.5 s), so a poll sees a short rolling accumulation instead of a single 25 ms frame (which reads -inf in every pause of speech). The job reads `af-metadata/lvl` through the existing IPC client every 2 s (`lavfi.astats.Overall.RMS_level`, a string in dBFS or `-inf`) while the player plays. The window is the last 10 s (5 polls); `-inf` is converted to -120 before averaging, `mean_db` is the power mean of the polled RMS levels, recomputed on every poll, also while the window fills. Samples belong to one player process: a detector restart (a `detector` or `show_mpv` change) or an mpv restart inside the live grace starts a new window. While it fills, the state is `ok` with the values so far; `silent` needs the full 10 s window below the threshold. The error `property unavailable` means no audio track (mpv has built no audio chain) and is `unknown` once it has lasted 10 s; an IPC error or timeout of an audio poll is skipped without touching the frame-count check (it never counts as lost frames).
+- **ffmpeg detector.** The 30 s grab cycle adds the sound to its frame grab: one invocation, `-map 0:v:0 -frames:v 1 <frame> -map 0:a:0? -af volumedetect -t 3 -f null -` (the first video and the first audio stream only), so the audio window is the first 3 s of the same input. The grab's timeout is the 20 s image timeout plus that 3 s window. A grab that exits non-zero but wrote a non-empty frame still counts as a frame, with `audio` `unknown`: audio trouble never breaks live detection. `mean_db` is `mean_volume` of its stderr (0.1 dB steps; -91.0 or less is -120, see Units). The values always show the latest sample; only `state` lags. A stream without audio prints no `mean_volume` line and is `unknown`. Sustained rule: `silent` needs two consecutive samples below the threshold (60 s), and the first one gives `ok`, because a 3 s sample can fall in a pause. A failed grab (no frame) ends the detector run; the live grace then ends the live and `audio` becomes `null`, so no stale badge outlives it.
+- **Window mode.** `show_mpv` changes nothing: the filter works with a shown mpv.exe and a hidden one. mpv.net was not checked; if it exposes no `af-metadata`, its channels stay `unknown`.
+- **Settings.** The thresholds are read at every evaluation, so a change applies to the next poll or grab; no job restarts. Bound: `audio_silent_mean_db` -120..-30 (-120 is the floor of the scale, and above -30 normal quiet speech would raise warnings). It is an integer.
+
 ### Wall tile rule
 
-As in the Python tool, a channel has a wall tile only while its job runs (`retrying`, `waiting`, `checking_image` or `playing`). A channel without a running job is not in `tiles` of `GET /settings/layout` or `GET /wall`. Live channels come first, then the others in the order their jobs started; with `live_only`, only live ones are listed. A tile of a channel that no longer exists is not listed. `GET /wall` narrows this list further to live channels (see Wall); `GET /settings/layout` keeps the full list, as it previews the desktop mpv window.
+As in the Python tool, a channel has a wall tile only while its job runs (`retrying`, `waiting`, `checking_image` or `playing`). A channel without a running job is not in `tiles` of `GET /settings/layout` or `GET /wall`. Live channels come first, then the others in the order their jobs started; with `live_only`, only live ones are listed. A tile of a channel that no longer exists is not listed. `GET /wall` narrows this list further to live channels that have a stream (see Wall); `GET /settings/layout` keeps the full list, as it previews the desktop mpv window.
 
 ### Wall
 
-- `GET /settings/layout` lists tiles by the wall tile rule above. `GET /wall` lists only the live ones, in the same order, so the admin count of channels is the number of live channels; `visible` is the one the layout gives the tile. A channel that just dropped stays listed until its live status ends (the live grace). Every tile of `GET /wall` has the stream URL its job resolved last (`null` until a resolve lands); the read never resolves.
+- `GET /settings/layout` lists tiles by the wall tile rule above. `GET /wall` lists only the live ones that have a resolved stream URL (a live Shopee row without a cookie is not one), in the same order, so the admin count of channels is the number of live channels; `visible` is the one the layout gives the tile. A channel that just dropped stays listed until its live status ends (the live grace). Every tile of `GET /wall` has the stream URL its job resolved last, never `null`; the read never resolves.
 - `POST /wall/:key/refresh` resolves a new URL now, for any existing channel, with or without a job. Callers that arrive while a resolve of the same key runs share it. A running job keeps the new URL for the next viewers. When nothing resolves (not live, a failed lookup, an unreadable cookie file), the answer is `502 STREAM_UNAVAILABLE`.
 
 ### Reads have no side effects
@@ -494,11 +575,11 @@ All pages sit in a `live-qc` nav group, each on its own route. Each page polls o
 
 | Page (route)                                       | Shows                                                                                           | APIs                                                                                                                          |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Channels `/dashboard/live-qc/channels`             | channel list from the backend (`GET /live-qc/channels`: platform, name, brand, source, active switch), merged with the live state of the service by `channel_id` (Admin join); filters, start/stop monitoring for all or ticked channels | backend `GET /live-qc/channels`; service `GET /shops`, `GET /monitor`, `POST /monitor/start`, `POST /monitor/stop`; admin edit/delete: backend `PATCH` / `DELETE /live-qc/channels/{id}` |
-| Channel detail `/dashboard/live-qc/channels/:key`  | tabs: overview (status, frame, start/stop detection), session & schedules, config (edit name/brand/active and delete for manual rows, admin only; refresh cookie for a Shopee manual row) | `GET /shops/:key`, `GET /shops/:key/frame`, `POST /shops/:key/detection/start\|stop`; backend `PATCH` / `DELETE /live-qc/channels/{id}` (`channel_id` of the row); `POST /shopee/seller-account` to refresh an expired cookie |
+| Channels `/dashboard/live-qc/channels`             | channel list from the backend (`GET /live-qc/channels`: platform, name, brand, source, active switch), merged with the live state of the service by `channel_id` (Admin join), with a warning icon when `audio.state` is `silent`; filters, start/stop monitoring for all or ticked channels | backend `GET /live-qc/channels`; service `GET /shops`, `GET /monitor`, `POST /monitor/start`, `POST /monitor/stop`; admin edit/delete: backend `PATCH` / `DELETE /live-qc/channels/{id}` |
+| Channel detail `/dashboard/live-qc/channels/:key`  | tabs: overview (status, frame, cart and pinned product from `cart`, the sound state and its mean dB from `audio`, start/stop detection), session & schedules, config (edit name/brand/active and delete for manual rows, admin only; refresh cookie for a Shopee manual row) | `GET /shops/:key`, `GET /shops/:key/frame`, `POST /shops/:key/detection/start\|stop`; backend `PATCH` / `DELETE /live-qc/channels/{id}` (`channel_id` of the row); `POST /shopee/seller-account` to refresh an expired cookie |
 | Add channel `/dashboard/live-qc/channels/new`      | admin only: a TikTok username, or a Shopee cookie (the admin calls the service first, then the backend with the ids it returned) | brand_tiktok rows are read-only. TikTok: backend `POST /live-qc/channels`. Shopee: service `POST /shopee/seller-account`, then backend `POST /live-qc/channels` with `{platform: "shopee", shopee_user_id, shopee_shop_id, username, name, brand_id}`. The cookie is never sent to the backend |
-| Live wall `/dashboard/live-qc/wall`                | grid of live streams played with `mpegts.js` (FLV), sound on one tile at a time                 | `GET /wall`; on a player error or a 15 s stall, `POST /wall/:key/refresh` with backoff                                        |
-| Settings `/dashboard/live-qc/settings`             | detector (mpv/ffmpeg), mpv window grid and position, live-only, preview                         | `GET /settings/layout`, `PUT /settings/layout`                                                                                |
+| Live wall `/dashboard/live-qc/wall`                | grid of live streams played with `mpegts.js` (FLV), sound on one tile at a time; a badge on a tile from `cart_state` (and the pinned product name); a warning badge from `audio_state` when it is `silent`, and a vertical level bar beside the video from `audio_mean_db` | `GET /wall`; on a player error or a 15 s stall, `POST /wall/:key/refresh` with backoff                                        |
+| Settings `/dashboard/live-qc/settings`             | detector (mpv/ffmpeg), the silent audio threshold, mpv window grid and position, live-only, preview                         | `GET /settings/layout`, `PUT /settings/layout`                                                                                |
 | Backend connection `/dashboard/live-qc/connection` | the backend session the admin pushed (masked email, role, counts, error), sync button | `GET /backend/status`, `POST /backend/sync`; `PUT` / `DELETE /backend/session` run from the admin's auth flow (Backend session) |
 
 Frontend setup the consumer adds:
@@ -554,6 +635,7 @@ All pages sit under one parent nav item, "Monitor Livestream", and are open to a
 - v1 + bundled tools: the installer ships mpv and FFmpeg beside the executable, and an installed service finds FFmpeg there after the data folder's `tools`. Response shapes are unchanged.
 - v1 + mpv window: shown mpv players draw into tiles of one desktop window that follows the layout settings and saves its own place. Response shapes are unchanged.
 - v1 + stream URL check: a stream URL from the TikTok room API or a backend `play_url` that is not http(s) is never played (it would reach mpv as an option); a backend answer with only such a URL is `no_play_url`. Response shapes are unchanged.
+- v1 + Shopee status without a cookie: no shape changes. A manual Shopee row with a `shopee_user_id` and no usable cookie shows `live` (with `title`, `live_kind`, `cart`, `reason_code` `cookie_missing` or `cookie_invalid`, `job_state` `waiting` re-checked every 60 s, `audio` null) instead of `unknown` / `cookie_missing`, and is left out of `GET /wall` until it has a stream (Shopee live status without a stream).
 - v1 + waiting tiles: the mpv window holds a tile for every running job from its start, `○  chờ live` until its mpv draws into it, as in Python; it shows only with `enabled` on. Response shapes are unchanged.
 - v1 + access token: every route under `/api/v1` except `GET /health` needs `Authorization: Bearer <token>`, otherwise `401 UNAUTHORIZED` (new code); the admin gets the token from the pairing page `GET /pair?origin=<admin origin>` by `postMessage` (Security). CORS allows the `Authorization` header. The OpenAPI document declares the `bearer` scheme and `401` on those operations. `POST /backend/login` refuses an `http://` backend that is not loopback with `400 BACKEND_LOGIN_FAILED`. Response shapes are unchanged; regenerate the consumer types for the new error code.
 - v1 + admin session: the service no longer logs in to livestream-backend by itself. `POST /backend/login` and `POST /backend/logout` are removed (`404`); the admin pushes the session of its logged-in account with `PUT /backend/session` (`BackendSession`, checked with `GET /auth/me/access`) and forgets it with `DELETE /backend/session` (Backend session). Any role is accepted; the admin/super_admin rule is gone. New code `400 BACKEND_SESSION_REJECTED` for a refused token; `BACKEND_LOGIN_FAILED` keeps its name and now covers the other failures of a push. `BackendStatus` keeps its shape: `email` and `name` are the hints of the push and `role` comes from livestream-backend. A refused refresh sets `error` to a text that sends the operator to the admin page. Regenerate the consumer types.
@@ -565,3 +647,6 @@ All pages sit under one parent nav item, "Monitor Livestream", and are open to a
 - v1 + monitor restart: the monitor selection survives a service restart (Monitor). Response shapes are unchanged.
 - v1 + monitor owns jobs: while the monitor runs, each pass stops every running job outside the selection, standalone ones included (a standalone start for a key outside the selection ends at the next pass). Response shapes are unchanged.
 - v1 + live-only wall: `GET /wall` lists only live channels; `GET /settings/layout` and the desktop mpv window are unchanged. Response shapes are unchanged.
+- v1 + live cart: `ShopRow` (so `ShopDetail`) gains `cart` (`Cart | null`, new schema `CartDto` (shown as `Cart` in Shapes), new enum `CartState`: `ok`, `empty`, `missing_items`, `unknown`) and the tiles of `GET /wall` gain `cart_state` and `pinned_item_name` (both nullable). The service polls the backend's session cart for Shopee Open API channels and for manual Shopee channels with a shop id while their job sees the live (every 90 s, empty only after 2 empty polls); `cart` is `null` for every other channel, manual Shopee rows without a shop id and TikTok rows included (Live cart). Until the polling lands every `cart`, `cart_state` and `pinned_item_name` is `null`. Regenerate the consumer types.
+- v1 + audio level: `ShopRow` (so `ShopDetail`) gains `audio` (`Audio | null`, new schema `AudioDto` (shown as `Audio` in Shapes), new enum `AudioState`: `silent`, `ok`, `clipping`, `unknown`) and the tiles of `GET /wall` gain `audio_state` (nullable); `LayoutSettings` gains `audio_silent_mean_db` (default -60) and `audio_clipping_peak_db` (default -1). The service measures the sound of a live with the mpv or FFmpeg process the detector already runs (Audio level). Until the measurement lands every `audio` and `audio_state` is `null`. Regenerate the consumer types.
+- v1 + audio bar, silence only: the tiles of `GET /wall` gain `audio_mean_db` (nullable, the mean level the silent verdict uses). Clipping is removed: `AudioState` loses `clipping`, `Audio` loses `peak_db`, `LayoutSettings` loses `audio_clipping_peak_db` (a stored or sent value is ignored, not an error). Regenerate the consumer types.

@@ -43,7 +43,7 @@ export function applyVerdict(
     const wasLive = previous.status === LiveStatus.LIVE;
     return {
       status: LiveStatus.LIVE,
-      reasonCode: null,
+      reasonCode: observation.reasonCode,
       misses: 0,
       liveSince: wasLive && previous.liveSince ? previous.liveSince : checkedAt,
       checkedAt,

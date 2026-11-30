@@ -36,6 +36,17 @@ describe('LayoutSettingsStore', () => {
     expect(await store.get()).toEqual(saved);
   });
 
+  it('loads a file that still holds the retired clipping key and drops it on the next save', async () => {
+    await writeFile(file, JSON.stringify({ gap: 7, audio_clipping_peak_db: -3 }));
+
+    expect(await store.get()).toEqual({ ...DEFAULT_LAYOUT_SETTINGS, gap: 7 });
+
+    const { next } = await store.update({ gap: 8 });
+
+    expect(next).not.toHaveProperty('audio_clipping_peak_db');
+    expect(JSON.parse(await readFile(file, 'utf8'))).not.toHaveProperty('audio_clipping_peak_db');
+  });
+
   it('hands a concurrent update the settings the one before it saved as `previous`', async () => {
     await store.update({ gap: 1 });
 

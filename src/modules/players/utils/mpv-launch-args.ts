@@ -1,4 +1,5 @@
 import {
+  MPV_AUDIO_LEVEL_ARG,
   MPV_FORCE_WINDOW_ARG,
   MPV_IPC_SERVER_ARG,
   MPV_KEEP_OPEN_ARG,
@@ -52,6 +53,7 @@ export function mpvLaunchArgs({
   return [
     ...mpvInstanceArgs(player.path, configDir),
     ...mode,
+    MPV_AUDIO_LEVEL_ARG,
     `${MPV_IPC_SERVER_ARG}${pipePath}`,
     MPV_KEEP_OPEN_ARG,
     `${MPV_TITLE_ARG}${title}`,

@@ -43,6 +43,8 @@ const SHOP_ROW_SHAPE = {
   title: null,
   live_kind: null,
   live_kind_by: null,
+  cart: null,
+  audio: null,
 };
 
 const BACKEND_STATUS_SHAPE = {
@@ -435,7 +437,7 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
       expect(response.rawPayload.subarray(0, 2).toString('hex')).toBe('ffd8');
     });
 
-    it('is a live tile on the layout and the wall, with no URL before its job resolved one', async () => {
+    it('is a live tile on the layout but not on the wall before its job resolved a stream URL', async () => {
       await startJob();
 
       const layout = (await call('GET', '/settings/layout')).json();
@@ -452,7 +454,7 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
           live_kind_by: null,
         },
       ]);
-      expect(wall.tiles).toEqual([{ ...layout.tiles[0], url: null }]);
+      expect(wall.tiles).toEqual([]);
     });
 
     it('goes back to idle once it is stopped', async () => {
@@ -485,9 +487,24 @@ describe('Monitor Livestream contract v1 (e2e)', () => {
       const layout = (await call('GET', '/settings/layout')).json();
       const wall = (await call('GET', '/wall')).json();
 
-      expect(wall.tiles.map(({ url: _url, ...tile }: { url: string | null }) => tile)).toEqual(
-        layout.tiles.filter((tile: { live: boolean }) => tile.live),
-      );
+      expect(
+        wall.tiles.map(
+          ({
+            url: _url,
+            cart_state: _cart,
+            pinned_item_name: _pin,
+            audio_state: _audio,
+            audio_mean_db: _mean,
+            ...tile
+          }: {
+            url: string | null;
+            cart_state: string | null;
+            pinned_item_name: string | null;
+            audio_state: string | null;
+            audio_mean_db: number | null;
+          }) => tile,
+        ),
+      ).toEqual(layout.tiles.filter((tile: { live: boolean }) => tile.live));
       expect(wall.detector).toMatch(/^(mpv|ffmpeg)$/);
       for (const tile of wall.tiles) {
         expect(tile).toMatchObject({

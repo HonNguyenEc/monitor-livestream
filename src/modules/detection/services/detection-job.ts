@@ -8,7 +8,7 @@ import { ReasonCode } from '../../../common/enums/reason-code.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { safeErrorMessage } from '../../../common/utils/safe-error-message';
 import { retryDelayMs } from '../../../common/utils/retry-delay';
-import { DetectionSnapshot } from '../../detection-state';
+import { DetectionSnapshot, isJobRunning, liveAudio } from '../../detection-state';
 import { Channel, isCookieStoreUnreadable } from '../../shops';
 import {
   COOKIE_PARK_AFTER_MISSES,
@@ -17,6 +17,7 @@ import {
   INTERNAL_ERROR_BACKOFF_MS,
   LOST_FRAMES_DELAY_MS,
   NO_SIGNAL_DELAY_MS,
+  STREAMLESS_RECHECK_MS,
 } from '../constants/detection.constants';
 import { DetectorEnd, DetectorReport, FrameDetector } from '../detectors/frame-detector.interface';
 import { pickDetector } from '../detectors/pick-detector';
@@ -38,7 +39,8 @@ const ENDED = null;
 type Delay = number | typeof ENDED;
 
 type ResolveStep =
-  | { kind: 'url'; url: string; title: string | null }
+  | { kind: 'url'; url: string; title: string | null; sessionId?: string }
+  | { kind: 'streamless'; title: string | null; sessionId: string; reasonCode: ReasonCode | null }
   | { kind: 'miss'; observation: Observation; cookie?: string }
   | { kind: 'cancelled' };
 
@@ -53,6 +55,8 @@ export class DetectionJob {
   private readonly key: string;
   private readonly platform: Platform;
   private readonly startEpoch: number | null;
+  /** Who its live cart is read for: a Shopee Open API channel's brand, or the shop of a manual Shopee row. */
+  private readonly cartOwner: CartOwner | undefined;
   private verdict: VerdictState = NO_VERDICT;
   private attempts = 0;
   private cookieMisses = 0;
@@ -60,6 +64,8 @@ export class DetectionJob {
   private offlineMisses = 0;
   private offlineWait = false;
   private brandId: string | undefined;
+  /** Unmasked backend session id of the live the last resolve found; null when it had none. */
+  private sessionId: string | null = null;
   streamUrl: string | null = null;
   private done: Promise<void> = Promise.resolve();
 
@@ -73,6 +79,7 @@ export class DetectionJob {
         hasImage ? { framePath: this.ctx.framePathOf(this.key), frameAtMs: Date.now() } : {},
       );
     },
+    audio: (audio) => this.write({ audio }),
   };
 
   constructor(
@@ -83,6 +90,7 @@ export class DetectionJob {
     this.platform = channel.platform;
     this.brandId = channel.scheduleBrandId;
     this.startEpoch = channel.source === ShopSource.BACKEND ? ctx.loginEpoch() : null;
+    this.cartOwner = cartOwnerOf(channel);
   }
 
   /** Settles when the loop is over and it has asked for the processes it started to be killed. Never rejects. */
@@ -101,6 +109,7 @@ export class DetectionJob {
 
   stop(): void {
     this.controller.abort();
+    this.ctx.cart.drop(this.key);
   }
 
   private get signal(): AbortSignal {
@@ -118,6 +127,8 @@ export class DetectionJob {
       }
     } catch (error) {
       this.logger.error(`Job of ${this.key} stopped: ${safeErrorMessage(error)}`);
+    } finally {
+      this.ctx.cart.drop(this.key);
     }
   }
 
@@ -164,8 +175,10 @@ export class DetectionJob {
     if (this.signal.aborted) return ENDED;
     if (step.kind === 'cancelled') return FAILED_RESOLVE_DELAY_MS[channel.platform];
     if (step.kind === 'miss') return this.afterMiss(channel, step.observation, step.cookie);
+    if (step.kind === 'streamless') return this.afterStreamless(step);
     this.cookieMisses = 0;
     this.streamUrl = step.url;
+    this.sessionId = step.sessionId ?? null;
     this.write({ title: step.title });
     return this.detect(channel, step.url, detector);
   }
@@ -192,10 +205,15 @@ export class DetectionJob {
       return miss(LiveStatus.UNKNOWN, ReasonCode.COOKIE_STORE_UNREADABLE);
     }
     const result = await this.ctx.resolver.resolve({ ...request, signal: this.signal });
+    if (result.ok && result.noStream && result.sessionId) {
+      const { title, sessionId } = result;
+      const reasonCode = failureVerdict(result.noStream)?.reasonCode ?? null;
+      return { kind: 'streamless', title, sessionId, reasonCode };
+    }
     if (result.ok) {
       const [url] = result.urls;
       return url
-        ? { kind: 'url', url, title: result.title }
+        ? { kind: 'url', url, title: result.title, sessionId: result.sessionId }
         : miss(LiveStatus.UNKNOWN, ReasonCode.NO_STREAM_URL);
     }
     const verdict = failureVerdict(result);
@@ -224,6 +242,23 @@ export class DetectionJob {
     if (!(await this.waitForCookie(channel, observation.reasonCode, cookie))) return ENDED;
     this.cookieMisses = 0;
     return 0;
+  }
+
+  /** Live is known from the lookup but no stream is available: no detector runs, the lookup repeats at a constant cadence. */
+  private afterStreamless(step: Extract<ResolveStep, { kind: 'streamless' }>): Delay {
+    this.cookieMisses = 0;
+    this.offlineMisses = 0;
+    this.streamUrl = null;
+    this.sessionId = step.sessionId;
+    this.record({ status: LiveStatus.LIVE, reasonCode: step.reasonCode });
+    this.setState(JobState.WAITING, {
+      title: step.title,
+      audio: null,
+      framePath: null,
+      frameAtMs: null,
+      nextCheckAt: new Date(Date.now() + STREAMLESS_RECHECK_MS).toISOString(),
+    });
+    return STREAMLESS_RECHECK_MS;
   }
 
   /** Inside an on-air window the wait stays at the base delay and the count restarts. */
@@ -330,8 +365,34 @@ export class DetectionJob {
   }
 
   private write(changes: Partial<DetectionSnapshot>): void {
-    if (!this.signal.aborted) this.ctx.store.update(this.key, changes);
+    if (this.signal.aborted) return;
+    const next = this.ctx.store.update(this.key, changes);
+    this.syncCart(
+      next.audio && !liveAudio(next) ? this.ctx.store.update(this.key, { audio: null }) : next,
+    );
   }
+
+  /** The cart is read while the job sees the live and holds the session id that resolved it. */
+  private syncCart(snapshot: DetectionSnapshot): void {
+    if (!this.cartOwner) return;
+    const live =
+      snapshot.status === LiveStatus.LIVE && isJobRunning(snapshot) && !this.loginEnded();
+    if (live && this.sessionId) {
+      this.ctx.cart.track(this.key, { ...this.cartOwner, sessionId: this.sessionId });
+    } else {
+      this.ctx.cart.drop(this.key);
+    }
+  }
+}
+
+type CartOwner = { brandId: string } | { shopId: number };
+
+function cartOwnerOf(channel: Channel): CartOwner | undefined {
+  if (channel.source === ShopSource.BACKEND) {
+    return channel.brandId === undefined ? undefined : { brandId: channel.brandId };
+  }
+  const manualShopee = channel.source === ShopSource.MANUAL && channel.platform === Platform.SHOPEE;
+  return manualShopee && channel.shopId !== undefined ? { shopId: channel.shopId } : undefined;
 }
 
 function miss(status: Observation['status'], reasonCode: ReasonCode): ResolveStep {

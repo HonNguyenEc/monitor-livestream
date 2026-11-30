@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { BackendModule } from '../backend';
+import { CartModule } from '../cart';
 import { ShopeeModule } from '../shopee';
 import { DetectionStateModule } from '../detection-state';
 import { SellerAccountController } from './controllers/seller-account.controller';
@@ -12,7 +13,7 @@ import { ShopCookieService } from './services/shop-cookie.service';
 import { ShopsService } from './services/shops.service';
 
 @Module({
-  imports: [BackendModule, DetectionStateModule, ShopeeModule],
+  imports: [BackendModule, CartModule, DetectionStateModule, ShopeeModule],
   controllers: [ShopsController, SellerAccountController],
   providers: [
     ShopsService,

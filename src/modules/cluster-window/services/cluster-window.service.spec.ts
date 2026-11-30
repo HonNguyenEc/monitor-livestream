@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 
 import { liveKind } from '../../../common/live-kind/live-kind';
 import { LiveStatus } from '../../../common/enums/live-status.enum';
+import { ReasonCode } from '../../../common/enums/reason-code.enum';
 import { BackendSyncStore } from '../../backend';
 import { DetectionStateStore } from '../../detection-state';
 import { LayoutSettings, LayoutSettingsStore } from '../../settings';
@@ -181,6 +182,21 @@ describe('ClusterWindowService', () => {
       ['a', false],
     ]);
     expect(last?.show).toBe(true);
+  });
+
+  it('does not draw a live without a stream as a live tile', async () => {
+    await shown('a', 'Shop A');
+    await settle();
+    detection.update('a', { status: LiveStatus.LIVE, reasonCode: ReasonCode.COOKIE_MISSING });
+    windows[0].emit({ type: 'size', width: 1000, height: 600 });
+    await settle();
+
+    expect(
+      windows[0]
+        .views()
+        .at(-1)
+        ?.tiles.map((t) => [t.key, t.live]),
+    ).toEqual([['a', false]]);
   });
 
   it('removes the tile of a channel whose job left and hides the window once none is left', async () => {

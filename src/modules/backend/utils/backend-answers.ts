@@ -6,12 +6,14 @@ import { Platform } from '../../../common/enums/platform.enum';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { BackendChannel } from '../models/backend-channel.model';
 import { PlayUrlAnswer } from '../models/play-url-answer.model';
+import { SessionCartAnswer } from '../models/session-cart-answer.model';
 import {
   MSG_BRANDS,
   MSG_BRAND_ID,
   MSG_BOARD,
   MSG_CHANNELS,
   MSG_PLAY_URL,
+  MSG_SESSION_CART,
 } from '../constants/backend.constants';
 import { textOf } from '../../../common/utils/text-of';
 
@@ -134,5 +136,30 @@ export function readPlayUrl(answer: unknown): PlayUrlAnswer {
     shareUrl: nullableText(answer.share_url),
     playUrl: textOf(answer.play_url),
     expiresAt: nullableText(answer.expires_at),
+  };
+}
+
+function idList(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(idText).filter(Boolean) : [];
+}
+
+/** Throws BackendAnswerError. */
+export function readSessionCart(answer: unknown): SessionCartAnswer {
+  if (!isPlainObject(answer)) {
+    throw new BackendAnswerError(MSG_SESSION_CART);
+  }
+  const count = answer.cart_count;
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
+    throw new BackendAnswerError(MSG_SESSION_CART);
+  }
+  return {
+    isLive: answer.is_live === true,
+    cartCount: count,
+    pinnedItemId: idText(answer.pinned_item_id) || null,
+    pinnedItemName: nullableText(answer.pinned_item_name),
+    missingItemIds: idList(answer.missing_item_ids),
+    extraItemIds: idList(answer.extra_item_ids),
+    compared: answer.compared === true,
+    checkedAt: nullableText(answer.checked_at),
   };
 }

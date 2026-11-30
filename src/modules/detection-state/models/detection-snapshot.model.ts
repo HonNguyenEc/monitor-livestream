@@ -1,6 +1,7 @@
 import { JobState } from '../../../common/enums/job-state.enum';
 import { LiveStatus } from '../../../common/enums/live-status.enum';
 import { ReasonCode } from '../../../common/enums/reason-code.enum';
+import type { AudioDto } from '../../shops/dtos/audio.dto';
 
 /** What detection knows about one channel right now. */
 export interface DetectionSnapshot {
@@ -18,6 +19,8 @@ export interface DetectionSnapshot {
   frameAtMs: number | null;
   /** Title of the live the job last resolved; null until one is known. */
   title: string | null;
+  /** Latest sound level of the live; memory only, null until measured. */
+  audio: AudioDto | null;
 }
 
 /** A channel without a job: not checked, stopped. */
@@ -32,6 +35,7 @@ export const IDLE_DETECTION: Readonly<DetectionSnapshot> = Object.freeze({
   framePath: null,
   frameAtMs: null,
   title: null,
+  audio: null,
 });
 
 /** A job that is running, including its wait between two attempts (`retrying`, `waiting`); the only ones that hold a wall tile. */
@@ -44,3 +48,7 @@ export const RUNNING_JOB_STATES: readonly JobState[] = [
 
 export const isJobRunning = (snapshot: Pick<DetectionSnapshot, 'jobState'>): boolean =>
   RUNNING_JOB_STATES.includes(snapshot.jobState);
+
+/** The audio a channel shows: only while its job runs and sees the live. */
+export const liveAudio = (snapshot: DetectionSnapshot): AudioDto | null =>
+  isJobRunning(snapshot) && snapshot.status === LiveStatus.LIVE ? snapshot.audio : null;

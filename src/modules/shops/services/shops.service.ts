@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { ShopSource } from '../../../common/enums/shop-source.enum';
 import { LiveKindVerdict } from '../../../common/live-kind/live-kind';
 import { BackendSyncStore } from '../../backend';
+import { CartPoller } from '../../cart';
 import { DetectionStateStore } from '../../detection-state';
 import { ShopDetailDto } from '../dtos/shop-detail.dto';
 import { ShopListResponseDto } from '../dtos/shop-list-response.dto';
@@ -19,6 +20,7 @@ export class ShopsService {
     private readonly shopCookies: ShopCookieService,
     private readonly backendStore: BackendSyncStore,
     private readonly detectionStore: DetectionStateStore,
+    private readonly cart: CartPoller,
   ) {}
 
   async list(): Promise<ShopListResponseDto> {
@@ -29,7 +31,8 @@ export class ShopsService {
     return {
       items: channels.map((channel) => {
         const detection = this.detectionStore.get(channel.key);
-        return toShopRow(channel, cookies, detection, this.liveKind(channel, detection.title));
+        const kind = this.liveKind(channel, detection.title);
+        return toShopRow(channel, cookies, detection, kind, this.cart.get(channel.key));
       }),
     };
   }
@@ -50,6 +53,7 @@ export class ShopsService {
       detection,
       this.liveKind(channel, detection.title),
       backend,
+      this.cart.get(channel.key),
     );
   }
 

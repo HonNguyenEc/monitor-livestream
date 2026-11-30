@@ -47,6 +47,11 @@ export const PLAY_URL_SESSION_PARAM = 'session_id';
 export const playUrlPath = (brandId: string): string =>
   `/brands/${encodeURIComponent(brandId)}/livestream/play_url`;
 
+export const sessionCartPath = (brandId: string): string =>
+  `/brands/${encodeURIComponent(brandId)}/livestream/session_cart`;
+export const SHOP_SESSION_CART_PATH = '/live-qc/session_cart';
+export const SHOP_ID_PARAM = 'shop_id';
+
 // Shown on the shop detail: which session the last play_url answer was about.
 export const SESSION_SOURCE_SCHEDULE = 'theo lịch';
 export const SESSION_SOURCE_CURRENT = 'phiên hiện tại của shop';
@@ -63,6 +68,7 @@ export const MSG_BRAND_ID = 'Brand without an id';
 export const MSG_CHANNELS = 'Channels answer is not an object with a list of rows';
 export const MSG_BOARD = 'Board answer is not an object with a list of rows';
 export const MSG_PLAY_URL = 'play_url answer is not an object';
+export const MSG_SESSION_CART = 'session_cart answer is not an object';
 
 // For the log only: an installed operator has no .env to edit, a developer does.
 export const MSG_LOG_BACKEND_URL_INVALID = `${BACKEND_URL_ENV} in the data folder .env is not an http(s) URL`;
