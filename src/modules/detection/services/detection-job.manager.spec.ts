@@ -27,6 +27,12 @@ const local: Channel = {
   username: 'a',
 };
 const other: Channel = { ...local, key: 'tiktok_b', label: 'b', username: 'b' };
+const shopee: Channel = {
+  ...local,
+  key: 'shopee_m',
+  platform: Platform.SHOPEE,
+  shopId: 5,
+};
 const backend: Channel = {
   ...local,
   key: 'shopee_api_x',
@@ -42,6 +48,7 @@ describe('DetectionJobManager', () => {
   let detect: jest.Mock<Promise<DetectorEnd>, [DetectorRun]>;
   let manager: DetectionJobManager;
   let clusterWindow: { join: jest.Mock; leave: jest.Mock };
+  let cart: { drop: jest.Mock; track: jest.Mock };
   let settled: boolean;
   let directoryOf: {
     channelsSettled: boolean;
@@ -54,7 +61,8 @@ describe('DetectionJobManager', () => {
     jest.useFakeTimers();
     store = new DetectionStateStore();
     clusterWindow = { join: jest.fn(), leave: jest.fn() };
-    channels = [local, other, backend];
+    cart = { drop: jest.fn(), track: jest.fn() };
+    channels = [local, other, backend, shopee];
     epoch = 1;
     resolve = jest.fn().mockResolvedValue(resolved(['https://cdn/x.flv'], 'ok'));
     detect = jest.fn(
@@ -88,7 +96,7 @@ describe('DetectionJobManager', () => {
       } as unknown as BackendSyncStore,
       DATA_DIR,
       clusterWindow as unknown as ClusterWindowService,
-      { drop: jest.fn(), track: jest.fn() } as unknown as CartPoller,
+      cart as unknown as CartPoller,
     );
   });
   afterEach(async () => {
@@ -372,6 +380,58 @@ describe('DetectionJobManager', () => {
       expect(store.keys()).toEqual(order);
       expect(manager.streamUrl(local.key)).toBe('https://cdn/x.flv');
       settle(failed(ResolveFailureCode.NOT_LIVE, 'off'));
+    });
+
+    it('keeps the cart tracked with the same session across a live restart', async () => {
+      const release = liveUntilStopped();
+      resolve.mockResolvedValue(resolved(['https://cdn/x.flv'], 'ok', undefined, 'S1'));
+      await manager.start(shopee);
+      await jest.advanceTimersByTimeAsync(0);
+      cart.drop.mockClear();
+      cart.track.mockClear();
+      let settle: (result: ResolveResult) => void = () => undefined;
+      resolve.mockReturnValue(new Promise((done) => (settle = done)));
+
+      const restarting = manager.restartActive();
+      await jest.advanceTimersByTimeAsync(0);
+      release();
+      await restarting;
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(cart.drop).not.toHaveBeenCalled();
+      expect(cart.track).toHaveBeenLastCalledWith(shopee.key, { shopId: 5, sessionId: 'S1' });
+      settle(failed(ResolveFailureCode.NOT_LIVE, 'off'));
+    });
+
+    it('hides the tile at once when a stop arrives during the restart wind-down', async () => {
+      const release = liveUntilStopped();
+      await manager.start(local);
+      await jest.advanceTimersByTimeAsync(0);
+
+      const restarting = manager.restartActive();
+      await jest.advanceTimersByTimeAsync(0);
+      const stopped = manager.stop(local.key);
+
+      expect(store.get(local.key).jobState).toBe(JobState.STOPPING);
+      expect(manager.streamUrl(local.key)).toBeNull();
+      release();
+      await Promise.all([restarting, stopped]);
+    });
+
+    it('forgets the kept state and the cart when the restarted job cannot start', async () => {
+      const release = liveUntilStopped();
+      await manager.start(local);
+      await jest.advanceTimersByTimeAsync(0);
+
+      const restarting = manager.restartActive();
+      await jest.advanceTimersByTimeAsync(0);
+      const destroying = manager.onModuleDestroy();
+      release();
+      await Promise.all([restarting, destroying]);
+
+      expect(manager.isActive(local.key)).toBe(false);
+      expect(store.keys()).not.toContain(local.key);
+      expect(cart.drop).toHaveBeenCalledWith(local.key);
     });
 
     it('lets the restarted job take over: its first miss is graced, its second one ends the live', async () => {

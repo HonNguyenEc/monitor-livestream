@@ -106,9 +106,19 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
   /** Ends the job of a key, with whatever it started, and forgets its state. Works for a key with no job. */
   async stop(key: string): Promise<void> {
     this.stopRequests.set(key, (this.stopRequests.get(key) ?? 0) + 1);
+    this.restartingUrls.delete(key);
+    // A restart's wind-down keeps the entry running; a stop hides it at once.
+    if (!this.jobs.has(key) && this.stopping.has(key)) {
+      this.store.update(key, { jobState: JobState.STOPPING, nextCheckAt: null });
+    }
     await this.end(key);
-    // A restart that kept the state may have been the one ending the job; a stop forgets it.
-    if (!this.jobs.has(key)) this.store.delete(key);
+    if (!this.jobs.has(key)) this.forget(key);
+  }
+
+  /** Drops what a kept-state restart left behind for a key that has no job. */
+  private forget(key: string): void {
+    this.store.delete(key);
+    this.context.cart.drop(key);
   }
 
   /** With `keepState` the store entry stays as it is while the job winds down, for a restart that carries it over. */
@@ -117,7 +127,7 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
     if (job) {
       this.jobs.delete(key);
       if (!keepState) this.store.update(key, { jobState: JobState.STOPPING, nextCheckAt: null });
-      job.stop();
+      job.stop(keepState);
       const ended = this.waitForEnd(job, key)
         .then(() => {
           if (!keepState) this.store.delete(key);
@@ -167,11 +177,12 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
   }
 
   private async restartOne(key: string, job: DetectionJob): Promise<void> {
+    let carried: CarriedState | undefined;
     try {
       const channel = await this.directory.channel(key);
       if (!channel || this.jobs.get(key) !== job) return;
       const stopsBefore = this.stopRequests.get(key);
-      const carried = this.liveStateOf(key, job);
+      carried = this.liveStateOf(key, job);
       if (carried?.streamUrl) this.restartingUrls.set(key, carried.streamUrl);
       await this.end(key, carried !== undefined);
       if (this.stopRequests.get(key) !== stopsBefore) return;
@@ -180,6 +191,7 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
       this.logger.warn(`Cannot restart the job of ${key}: ${safeErrorMessage(error)}`);
     } finally {
       this.restartingUrls.delete(key);
+      if (carried && !this.jobs.has(key)) this.forget(key);
     }
   }
 
@@ -190,6 +202,7 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
     return {
       verdict: { status, reasonCode, misses: 0, liveSince, checkedAt },
       streamUrl: job.streamUrl,
+      sessionId: job.sessionId,
     };
   }
 
