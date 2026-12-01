@@ -38,6 +38,13 @@ import {
 const ENDED = null;
 type Delay = number | typeof ENDED;
 
+/** What a restarted job inherits from the run it replaces, so a live channel does not drop off the wall meanwhile. */
+export interface CarriedState {
+  verdict: VerdictState;
+  streamUrl: string | null;
+  sessionId: string | null;
+}
+
 type ResolveStep =
   | { kind: 'url'; url: string; title: string | null; sessionId?: string }
   | { kind: 'streamless'; title: string | null; sessionId: string; reasonCode: ReasonCode | null }
@@ -65,7 +72,9 @@ export class DetectionJob {
   private offlineWait = false;
   private brandId: string | undefined;
   /** Unmasked backend session id of the live the last resolve found; null when it had none. */
-  private sessionId: string | null = null;
+  sessionId: string | null = null;
+  /** Set by a stop that hands the key to a restarted job, which re-tracks the same cart without resetting it. */
+  private keepCart = false;
   streamUrl: string | null = null;
   private done: Promise<void> = Promise.resolve();
 
@@ -85,7 +94,13 @@ export class DetectionJob {
   constructor(
     channel: Channel,
     private readonly ctx: JobContext,
+    carried?: CarriedState,
   ) {
+    if (carried) {
+      this.verdict = carried.verdict;
+      this.streamUrl = carried.streamUrl;
+      this.sessionId = carried.sessionId;
+    }
     this.key = channel.key;
     this.platform = channel.platform;
     this.brandId = channel.scheduleBrandId;
@@ -107,9 +122,10 @@ export class DetectionJob {
     return this.startEpoch !== null && this.ctx.loginEpoch() !== this.startEpoch;
   }
 
-  stop(): void {
+  stop(keepCart = false): void {
+    this.keepCart = keepCart;
     this.controller.abort();
-    this.ctx.cart.drop(this.key);
+    if (!keepCart) this.ctx.cart.drop(this.key);
   }
 
   private get signal(): AbortSignal {
@@ -128,7 +144,7 @@ export class DetectionJob {
     } catch (error) {
       this.logger.error(`Job of ${this.key} stopped: ${safeErrorMessage(error)}`);
     } finally {
-      this.ctx.cart.drop(this.key);
+      if (!this.keepCart) this.ctx.cart.drop(this.key);
     }
   }
 

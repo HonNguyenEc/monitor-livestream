@@ -21,7 +21,7 @@ import { Channel, ChannelDirectory } from '../../shops';
 import { GONE_SWEEP_MS, STOP_WAIT_MS } from '../constants/detection.constants';
 import { FRAME_DETECTORS, FrameDetector } from '../detectors/frame-detector.interface';
 import { JobContext } from '../models/job-context.model';
-import { DetectionJob } from './detection-job';
+import { CarriedState, DetectionJob } from './detection-job';
 import { settleWithin } from '../../../common/concurrency/settle-within';
 
 /** The running jobs, one per channel key: starts, stops and restarts them, and ends the ones whose channel or login is gone. */
@@ -37,6 +37,8 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
   private destroying = false;
   /** Explicit stops per key; a restart that sees the count move knows someone stopped the key while it ran. */
   private readonly stopRequests = new Map<string, number>();
+  /** The stream URL of a live key whose job is being replaced, so the wall keeps playing it meanwhile. */
+  private readonly restartingUrls = new Map<string, string>();
 
   constructor(
     private readonly store: DetectionStateStore,
@@ -75,7 +77,7 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
   }
 
   /** Starts the job of a channel, or answers the state of the one already running. */
-  async start(channel: Channel): Promise<DetectionSnapshot> {
+  async start(channel: Channel, carried?: CarriedState): Promise<DetectionSnapshot> {
     const { key } = channel;
     const stops = this.stopRequests.get(key);
     await this.stopping.get(key);
@@ -83,10 +85,14 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
     if (this.destroying || this.jobs.has(key) || this.stopRequests.get(key) !== stops) {
       return this.store.get(key);
     }
-    // A key that ended in `error` keeps its record until restarted; deleting it first also puts it last in start order.
-    this.store.delete(key);
-    this.store.update(key, { jobState: JobState.RETRYING, status: LiveStatus.CHECKING });
-    const job = new DetectionJob(channel, this.context);
+    if (carried) {
+      this.store.update(key, { jobState: JobState.RETRYING, nextCheckAt: null });
+    } else {
+      // A key that ended in `error` keeps its record until restarted; deleting it first also puts it last in start order.
+      this.store.delete(key);
+      this.store.update(key, { jobState: JobState.RETRYING, status: LiveStatus.CHECKING });
+    }
+    const job = new DetectionJob(channel, this.context, carried);
     this.jobs.set(key, job);
     this.clusterWindow.join(key, channel.label, channel.scheduleBrandId);
     job.start();
@@ -98,19 +104,34 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
   }
 
   /** Ends the job of a key, with whatever it started, and forgets its state. Works for a key with no job. */
-  stop(key: string): Promise<void> {
+  async stop(key: string): Promise<void> {
     this.stopRequests.set(key, (this.stopRequests.get(key) ?? 0) + 1);
-    return this.end(key);
+    this.restartingUrls.delete(key);
+    // A restart's wind-down keeps the entry running; a stop hides it at once.
+    if (!this.jobs.has(key) && this.stopping.has(key)) {
+      this.store.update(key, { jobState: JobState.STOPPING, nextCheckAt: null });
+    }
+    await this.end(key);
+    if (!this.jobs.has(key)) this.forget(key);
   }
 
-  private async end(key: string): Promise<void> {
+  /** Drops what a kept-state restart left behind for a key that has no job. */
+  private forget(key: string): void {
+    this.store.delete(key);
+    this.context.cart.drop(key);
+  }
+
+  /** With `keepState` the store entry stays as it is while the job winds down, for a restart that carries it over. */
+  private async end(key: string, keepState = false): Promise<void> {
     const job = this.jobs.get(key);
     if (job) {
       this.jobs.delete(key);
-      this.store.update(key, { jobState: JobState.STOPPING, nextCheckAt: null });
-      job.stop();
+      if (!keepState) this.store.update(key, { jobState: JobState.STOPPING, nextCheckAt: null });
+      job.stop(keepState);
       const ended = this.waitForEnd(job, key)
-        .then(() => this.store.delete(key))
+        .then(() => {
+          if (!keepState) this.store.delete(key);
+        })
         .finally(() => this.stopping.delete(key));
       this.stopping.set(key, ended);
     } else if (!this.stopping.has(key)) {
@@ -138,7 +159,7 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
   }
 
   streamUrl(key: string): string | null {
-    return this.jobs.get(key)?.streamUrl ?? null;
+    return this.jobs.get(key)?.streamUrl ?? this.restartingUrls.get(key) ?? null;
   }
 
   setStreamUrl(key: string, url: string): void {
@@ -156,16 +177,33 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
   }
 
   private async restartOne(key: string, job: DetectionJob): Promise<void> {
+    let carried: CarriedState | undefined;
     try {
       const channel = await this.directory.channel(key);
       if (!channel || this.jobs.get(key) !== job) return;
       const stopsBefore = this.stopRequests.get(key);
-      await this.end(key);
+      carried = this.liveStateOf(key, job);
+      if (carried?.streamUrl) this.restartingUrls.set(key, carried.streamUrl);
+      await this.end(key, carried !== undefined);
       if (this.stopRequests.get(key) !== stopsBefore) return;
-      await this.start(channel);
+      await this.start(channel, carried);
     } catch (error) {
       this.logger.warn(`Cannot restart the job of ${key}: ${safeErrorMessage(error)}`);
+    } finally {
+      this.restartingUrls.delete(key);
+      if (carried && !this.jobs.has(key)) this.forget(key);
     }
+  }
+
+  /** A live channel keeps its verdict and stream URL across a restart; the new job's own checks take over from there. */
+  private liveStateOf(key: string, job: DetectionJob): CarriedState | undefined {
+    const { status, reasonCode, liveSince, checkedAt } = this.store.get(key);
+    if (status !== LiveStatus.LIVE) return undefined;
+    return {
+      verdict: { status, reasonCode, misses: 0, liveSince, checkedAt },
+      streamUrl: job.streamUrl,
+      sessionId: job.sessionId,
+    };
   }
 
   private async stopAll(): Promise<void> {
