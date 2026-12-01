@@ -54,6 +54,7 @@ describe('MpvFrameDetector', () => {
   let ipc: {
     connect: jest.Mock;
     audioMetadata: jest.Mock;
+    meterMetadata: jest.Mock;
     framesShown: jest.Mock;
     screenshotToFile: jest.Mock;
     close: jest.Mock;
@@ -62,7 +63,7 @@ describe('MpvFrameDetector', () => {
   let kill: jest.Mock;
   let forget: jest.Mock;
   let settings: { get: jest.Mock };
-  let clusterWindow: { videoWid: jest.Mock };
+  let clusterWindow: { videoWid: jest.Mock; meter: jest.Mock };
   let playerGet: jest.Mock;
   let report: jest.Mocked<DetectorReport>;
   let detector: MpvFrameDetector;
@@ -76,6 +77,7 @@ describe('MpvFrameDetector', () => {
     ipc = {
       connect: jest.fn().mockResolvedValue(undefined),
       audioMetadata: jest.fn().mockResolvedValue(null),
+      meterMetadata: jest.fn().mockResolvedValue(null),
       framesShown: frames,
       screenshotToFile: screenshot,
       close: jest.fn(),
@@ -85,7 +87,7 @@ describe('MpvFrameDetector', () => {
     forget = jest.fn();
     playerGet = jest.fn().mockResolvedValue(PLAYER);
     settings = { get: jest.fn().mockResolvedValue({ show_mpv: false }) };
-    clusterWindow = { videoWid: jest.fn().mockResolvedValue(4242) };
+    clusterWindow = { videoWid: jest.fn().mockResolvedValue(4242), meter: jest.fn() };
     report = { checking: jest.fn(), frame: jest.fn(), audio: jest.fn() };
     detector = new MpvFrameDetector(
       { get: playerGet, forget } as unknown as MpvPlayerProvider,
@@ -626,6 +628,55 @@ describe('MpvFrameDetector', () => {
       await tick(10_000);
       expect(ipc.audioMetadata).toHaveBeenCalledTimes(polls);
       expect(jest.getTimerCount()).toBe(0);
+    });
+  });
+
+  describe('tile meter', () => {
+    const peak = (db: string): Record<string, string> => ({
+      'lavfi.astats.Overall.Peak_level': db,
+    });
+
+    beforeEach(() => frames.mockResolvedValue(10));
+
+    it('a player drawing into a tile feeds its meter every 100 ms and empties it at the end', async () => {
+      settings.get.mockResolvedValue({ show_mpv: true, enabled: true });
+      ipc.meterMetadata.mockResolvedValue(peak('-12.5'));
+      const ended = run();
+      await tick(0);
+      expect(launch.mock.calls[0][1]).toEqual(
+        expect.arrayContaining([expect.stringContaining('@meter:lavfi=[astats')]),
+      );
+
+      await tick(300);
+      expect(ipc.meterMetadata).toHaveBeenCalledTimes(3);
+      expect(clusterWindow.meter).toHaveBeenLastCalledWith(channel.key, -12.5);
+
+      controller.abort();
+      await ended;
+      expect(clusterWindow.meter).toHaveBeenLastCalledWith(channel.key, null);
+    });
+
+    it('a failed or empty read shows no level', async () => {
+      settings.get.mockResolvedValue({ show_mpv: true, enabled: true });
+      ipc.meterMetadata.mockRejectedValueOnce(new Error('mpv did not answer'));
+      ipc.meterMetadata.mockResolvedValueOnce(null);
+      const ended = run();
+      await tick(100);
+      expect(clusterWindow.meter).toHaveBeenLastCalledWith(channel.key, null);
+      await tick(100);
+      expect(clusterWindow.meter).toHaveBeenLastCalledWith(channel.key, null);
+      controller.abort();
+      await ended;
+    });
+
+    it('a player without a tile reads no meter', async () => {
+      const ended = run();
+      await tick(1_000);
+
+      expect(ipc.meterMetadata).not.toHaveBeenCalled();
+      expect(clusterWindow.meter).not.toHaveBeenCalled();
+      controller.abort();
+      await ended;
     });
   });
 });

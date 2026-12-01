@@ -42,6 +42,8 @@ export const MPV_IPC_SUCCESS = 'success';
 export const MPV_PROPERTY_FRAME_NUMBER = 'estimated-frame-number';
 /** Statistics of the `@lvl` audio filter (astats), restarted every 100 audio frames (about 2.5 s). */
 export const MPV_PROPERTY_AUDIO_METADATA = 'af-metadata/lvl';
+/** Statistics of the `@meter` audio filter, restarted every 4 audio frames (about 85 ms). */
+export const MPV_PROPERTY_METER_METADATA = 'af-metadata/meter';
 export const MPV_COMMAND_GET_PROPERTY = 'get_property';
 export const MPV_COMMAND_SCREENSHOT_TO_FILE = 'screenshot-to-file';
 // `video` captures the decoded frame without OSD or subtitles.
@@ -54,8 +56,12 @@ export const MPV_NO_TERMINAL_ARG = '--no-terminal';
 export const MPVNET_MULTI_INSTANCE_ARG = '--process-instance=multi';
 
 export const MPV_NO_VIDEO_ARGS = ['--vo=null', '--ao=null'];
+const LEVEL_FILTER = '@lvl:lavfi=[astats=metadata=1:reset=100]';
+const METER_FILTER = '@meter:lavfi=[astats=metadata=1:reset=4]';
 /** Measures the sound without changing it; hidden and shown players alike. */
-export const MPV_AUDIO_LEVEL_ARG = '--af=@lvl:lavfi=[astats=metadata=1:reset=100]';
+export const MPV_AUDIO_LEVEL_ARG = `--af=${LEVEL_FILTER}`;
+/** A player drawing into a window tile also feeds the tile's level meter. */
+export const MPV_AUDIO_METER_ARG = `--af=${LEVEL_FILTER},${METER_FILTER}`;
 export const MPV_MUTE_ARG = '--mute=yes';
 export const MPV_NO_MEDIA_CONTROLS_ARG = '--media-controls=no';
 export const MPV_IPC_SERVER_ARG = '--input-ipc-server=';

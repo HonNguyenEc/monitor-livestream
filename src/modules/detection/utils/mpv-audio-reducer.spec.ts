@@ -4,6 +4,7 @@ import { AudioThresholds } from './audio-level';
 import {
   EMPTY_MPV_AUDIO,
   MpvAudioWindow,
+  meterPeakOf,
   MpvPoll,
   pollOf,
   reduceMpvAudio,
@@ -102,5 +103,14 @@ describe('pollOf', () => {
     expect(pollOf({})).toBeUndefined();
     expect(pollOf({ 'lavfi.astats.Overall.RMS_level': ' ' })).toBeUndefined();
     expect(pollOf({ 'lavfi.astats.Overall.RMS_level': 'x' })).toBeUndefined();
+  });
+});
+
+describe('meterPeakOf', () => {
+  it('reads the peak, -inf as -120, and null without one', () => {
+    expect(meterPeakOf({ 'lavfi.astats.Overall.Peak_level': '-12.5' })).toBe(-12.5);
+    expect(meterPeakOf({ 'lavfi.astats.Overall.Peak_level': '-inf' })).toBe(-120);
+    expect(meterPeakOf({ 'lavfi.astats.Overall.RMS_level': '-20' })).toBeNull();
+    expect(meterPeakOf(null)).toBeNull();
   });
 });

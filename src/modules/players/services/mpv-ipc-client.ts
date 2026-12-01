@@ -15,6 +15,7 @@ import {
   LINE_SEPARATOR,
   MPV_PROPERTY_AUDIO_METADATA,
   MPV_PROPERTY_FRAME_NUMBER,
+  MPV_PROPERTY_METER_METADATA,
   MPV_SCREENSHOT_FLAGS,
 } from '../constants/players.constants';
 import { MpvIpcMessage } from '../constants/mpv-ipc-messages.constants';
@@ -127,8 +128,17 @@ export class MpvIpcClient {
   }
 
   /** The audio filter's metadata map; null while mpv reports it unavailable (no audio chain). */
-  async audioMetadata(): Promise<Record<string, unknown> | null> {
-    const data = await this.getProperty(MPV_PROPERTY_AUDIO_METADATA);
+  audioMetadata(): Promise<Record<string, unknown> | null> {
+    return this.metadata(MPV_PROPERTY_AUDIO_METADATA);
+  }
+
+  /** The tile meter filter's metadata map; null while unavailable, as for `audioMetadata`. */
+  meterMetadata(): Promise<Record<string, unknown> | null> {
+    return this.metadata(MPV_PROPERTY_METER_METADATA);
+  }
+
+  private async metadata(property: string): Promise<Record<string, unknown> | null> {
+    const data = await this.getProperty(property);
     return typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : null;
   }
 

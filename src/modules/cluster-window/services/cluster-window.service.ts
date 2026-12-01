@@ -17,8 +17,10 @@ import {
   CLUSTER_WINDOW_WID_TIMEOUT_MS,
   FALLBACK_CLIENT_SIZE,
 } from '../constants/cluster-window.constants';
-import { FromWindow } from '../models/cluster-window-messages';
+import { TILE_METER_SEND_MS } from '../constants/tile-meter.constants';
+import { ClusterLevels, FromWindow } from '../models/cluster-window-messages';
 import { clusterView, wantsWindow } from '../utils/cluster-view';
+import { EMPTY_TILE_METER, meterPercent, stepTileMeter, TileMeter } from '../utils/tile-meter';
 import {
   CLUSTER_WINDOW_LAUNCHER,
   ClusterWindowLauncher,
@@ -59,6 +61,12 @@ export class ClusterWindowService implements OnModuleDestroy {
   private lastView = '';
   private timer: NodeJS.Timeout | undefined;
   private destroyed = false;
+  /** The newest audio peak (dBFS) of each joined tile whose player reports one. */
+  private readonly peaks = new Map<string, number>();
+  private readonly meters = new Map<string, TileMeter>();
+  private lastLevels = '';
+  private lastMeterAt = 0;
+  private meterTimer: NodeJS.Timeout | undefined;
 
   constructor(
     @Inject(CLUSTER_WINDOW_LAUNCHER) private readonly launch: ClusterWindowLauncher,
@@ -87,8 +95,19 @@ export class ClusterWindowService implements OnModuleDestroy {
       return;
     }
     this.joined.delete(key);
+    this.meter(key, null);
     if (tile.wid) this.window?.send({ type: 'remove', key });
     void this.sync();
+  }
+
+  /** A drawing player's newest audio peak in dBFS; null when it has none, which empties its tile meter. */
+  meter(key: string, peakDb: number | null): void {
+    if (peakDb === null || !this.joined.has(key)) {
+      this.peaks.delete(key);
+      this.meters.delete(key);
+      return;
+    }
+    this.peaks.set(key, peakDb);
   }
 
   /** The handle a joined channel's mpv draws into (`--wid`); null when the window or the tile cannot be had, and mpv then opens its own. */
@@ -110,6 +129,7 @@ export class ClusterWindowService implements OnModuleDestroy {
   onModuleDestroy(): void {
     this.destroyed = true;
     clearInterval(this.timer);
+    clearInterval(this.meterTimer);
     const window = this.window;
     // Cleared first, so the exit that follows is not reported as a crash.
     this.window = null;
@@ -184,6 +204,8 @@ export class ClusterWindowService implements OnModuleDestroy {
     }
     this.window = window;
     this.timer = setInterval(() => void this.sync(), CLUSTER_WINDOW_SYNC_MS);
+    this.lastMeterAt = Date.now();
+    this.meterTimer = setInterval(() => this.sendLevels(), TILE_METER_SEND_MS);
     return window;
   }
 
@@ -191,10 +213,13 @@ export class ClusterWindowService implements OnModuleDestroy {
     if (this.window !== window) return;
     this.logger.warn('The mpv window exited; it starts again with the next shown player');
     clearInterval(this.timer);
+    clearInterval(this.meterTimer);
     this.window = null;
     this.starting = null;
     this.size = null;
     this.lastView = '';
+    this.lastLevels = '';
+    this.meters.clear();
     // The jobs still run; a new window asks for their tiles again.
     for (const tile of this.joined.values()) tile.wid = null;
   }
@@ -242,6 +267,25 @@ export class ClusterWindowService implements OnModuleDestroy {
     } catch (error) {
       this.logger.warn(`Cannot update the mpv window: ${safeErrorMessage(error)}`);
     }
+  }
+
+  /** Steps every reporting tile's meter by the time since the last send; sends only when a height changed. */
+  private sendLevels(): void {
+    const window = this.window;
+    if (!window) return;
+    const now = Date.now();
+    const dtMs = now - this.lastMeterAt;
+    this.lastMeterAt = now;
+    const levels: ClusterLevels['levels'] = {};
+    for (const [key, peakDb] of this.peaks) {
+      const meter = stepTileMeter(this.meters.get(key) ?? EMPTY_TILE_METER, peakDb, dtMs);
+      this.meters.set(key, meter);
+      levels[key] = [meterPercent(meter.levelDb), meterPercent(meter.holdDb)];
+    }
+    const text = JSON.stringify(levels);
+    if (text === this.lastLevels) return;
+    this.lastLevels = text;
+    window.send({ type: 'levels', levels });
   }
 
   /** `remember_geometry`: the place the operator gave the window, all 0 when maximized. */

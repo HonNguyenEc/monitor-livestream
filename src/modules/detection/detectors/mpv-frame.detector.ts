@@ -24,7 +24,7 @@ import {
 } from '../../players';
 import { ChildProcessRegistry } from '../../processes';
 import { LayoutSettingsStore } from '../../settings';
-import { MPV_AUDIO_POLL_MS } from '../constants/audio.constants';
+import { MPV_AUDIO_POLL_MS, MPV_METER_POLL_MS } from '../constants/audio.constants';
 import {
   FIRST_FRAME_POLL_MS,
   IMAGE_CHECK_MS,
@@ -34,7 +34,13 @@ import {
   PLAYING_CHECK_RETRY_MS,
 } from '../constants/detection.constants';
 import { thresholdsOf } from '../utils/audio-level';
-import { EMPTY_MPV_AUDIO, pollOf, MpvPoll, reduceMpvAudio } from '../utils/mpv-audio-reducer';
+import {
+  EMPTY_MPV_AUDIO,
+  meterPeakOf,
+  pollOf,
+  MpvPoll,
+  reduceMpvAudio,
+} from '../utils/mpv-audio-reducer';
 import {
   DetectorEnd,
   DetectorReport,
@@ -121,20 +127,18 @@ export class MpvFrameDetector implements FrameDetector {
     child.once('error', () => exited.abort());
     const audioStop = new AbortController();
     let audioLoop: Promise<void> = Promise.resolve();
+    let meterLoop: Promise<void> = Promise.resolve();
     try {
       const session = this.session(ipc, run.framePath, signal, exited.signal);
-      audioLoop = this.pollAudio(
-        ipc,
-        run.report,
-        AbortSignal.any([session.over, audioStop.signal]),
-        channel.key,
-      );
+      const audioSignal = AbortSignal.any([session.over, audioStop.signal]);
+      audioLoop = this.pollAudio(ipc, run.report, audioSignal, channel.key);
+      if (wid !== null) meterLoop = this.pollMeter(ipc, audioSignal, channel.key);
       const end = await this.watch(run, session);
       this.explain(channel.key, end, child, session.lastError());
       return end;
     } finally {
       audioStop.abort();
-      await audioLoop;
+      await Promise.all([audioLoop, meterLoop]);
       ipc.close();
       if (child.exitCode === null && child.signalCode === null && child.pid !== undefined) {
         await this.processes.kill(child.pid);
@@ -212,6 +216,28 @@ export class MpvFrameDetector implements FrameDetector {
         failureLogged = true;
         this.logger.warn(`Audio level of ${channelKey} failed: ${safeErrorMessage(error)}`);
       }
+    }
+  }
+
+  /** Feeds the window tile's level meter until `signal` aborts; a failed read shows no level, and so does the ended player. */
+  private async pollMeter(
+    ipc: MpvIpcClient,
+    signal: AbortSignal,
+    channelKey: string,
+  ): Promise<void> {
+    try {
+      while (await abortableSleep(MPV_METER_POLL_MS, signal)) {
+        let peakDb: number | null = null;
+        try {
+          await raceAbort(ipc.connect(), signal);
+          peakDb = meterPeakOf(await raceAbort(ipc.meterMetadata(), signal));
+        } catch {
+          peakDb = null;
+        }
+        if (!signal.aborted) this.clusterWindow.meter(channelKey, peakDb);
+      }
+    } finally {
+      this.clusterWindow.meter(channelKey, null);
     }
   }
 

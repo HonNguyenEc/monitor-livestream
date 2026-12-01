@@ -1,6 +1,7 @@
 import { AudioState } from '../../../common/enums/audio-state.enum';
 import type { AudioDto } from '../../shops/dtos/audio.dto';
 import {
+  ASTATS_PEAK_KEY,
   ASTATS_RMS_KEY,
   ASTATS_SILENCE,
   AUDIO_FLOOR_DB,
@@ -35,6 +36,11 @@ function parseAstatsDb(value: unknown): number | null {
   if (typeof value === 'string' && value.trim() === '') return null;
   const db = typeof value === 'string' || typeof value === 'number' ? Number(value) : NaN;
   return Number.isFinite(db) ? Math.max(db, AUDIO_FLOOR_DB) : null;
+}
+
+/** The peak dBFS of an `af-metadata/meter` answer; null when it holds none. */
+export function meterPeakOf(metadata: Record<string, unknown> | null): number | null {
+  return metadata === null ? null : parseAstatsDb(metadata[ASTATS_PEAK_KEY]);
 }
 
 /** The poll an `af-metadata/lvl` answer stands for; undefined when it holds no levels yet. */

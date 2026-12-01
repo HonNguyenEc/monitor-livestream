@@ -7,7 +7,12 @@ import { BackendSyncStore } from '../../backend';
 import { DetectionStateStore } from '../../detection-state';
 import { LayoutSettings, LayoutSettingsStore } from '../../settings';
 import { DEFAULT_LAYOUT_SETTINGS } from '../../settings/constants/layout-settings.constants';
-import { ClusterView, FromWindow, ToWindow } from '../models/cluster-window-messages';
+import {
+  ClusterLevels,
+  ClusterView,
+  FromWindow,
+  ToWindow,
+} from '../models/cluster-window-messages';
 import { ClusterWindowProcess } from './cluster-window.process';
 import { ClusterWindowService } from './cluster-window.service';
 
@@ -377,5 +382,59 @@ describe('ClusterWindowService', () => {
     await settle();
 
     expect(settings.update).not.toHaveBeenCalled();
+  });
+
+  describe('tile meters', () => {
+    beforeEach(() =>
+      jest.useFakeTimers({ doNotFake: ['setImmediate', 'queueMicrotask', 'nextTick'] }),
+    );
+    afterEach(() => jest.useRealTimers());
+
+    const levels = (): ClusterLevels[] =>
+      windows[0].sent.filter((m): m is ClusterLevels => m.type === 'levels');
+
+    it('sends the meters of reporting tiles every 100 ms; a tile without a level is left out', async () => {
+      await shown('a', 'Shop A');
+      await shown('b', 'Shop B');
+      service.meter('a', -6);
+      jest.advanceTimersByTime(100);
+
+      expect(levels().at(-1)).toEqual({ type: 'levels', levels: { a: [90, 90] } });
+    });
+
+    it('lets the level fall at the decay rate while the peak line holds', async () => {
+      await shown('a', 'Shop A');
+      service.meter('a', 0);
+      jest.advanceTimersByTime(100);
+      service.meter('a', -60);
+      jest.advanceTimersByTime(100);
+
+      expect(levels().at(-1)?.levels.a).toEqual([98, 100]);
+    });
+
+    it('sends nothing while no height changes', async () => {
+      await shown('a', 'Shop A');
+      service.meter('a', -6);
+      jest.advanceTimersByTime(100);
+      const sent = levels().length;
+      jest.advanceTimersByTime(500);
+
+      expect(levels()).toHaveLength(sent);
+    });
+
+    it('empties a tile on null or when it leaves, and ignores a channel without a tile', async () => {
+      await shown('a', 'Shop A');
+      await shown('b', 'Shop B');
+      service.meter('a', -6);
+      service.meter('b', -6);
+      service.meter('ghost', -6);
+      jest.advanceTimersByTime(100);
+      expect(Object.keys(levels().at(-1)?.levels ?? {})).toEqual(['a', 'b']);
+
+      service.meter('a', null);
+      service.leave('b');
+      jest.advanceTimersByTime(100);
+      expect(levels().at(-1)?.levels).toEqual({});
+    });
   });
 });

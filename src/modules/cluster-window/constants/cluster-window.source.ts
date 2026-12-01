@@ -1,3 +1,11 @@
+import { meterPercent } from '../utils/tile-meter';
+import {
+  TILE_METER_PEAK_LINE_PX,
+  TILE_METER_RED_FROM_DB,
+  TILE_METER_WIDTH_PX,
+  TILE_METER_YELLOW_FROM_DB,
+} from './tile-meter.constants';
+
 // Hosted by Windows PowerShell through Add-Type, so the window needs no extra binary: WinForms and
 // System.Web.Extensions ship with .NET Framework 4 on every supported Windows.
 export const CLUSTER_WINDOW_SOURCE = `
@@ -22,8 +30,46 @@ public sealed class ClusterWindow : Form {
   static readonly Color IdleText = Color.FromArgb(0x8a, 0x93, 0xa4);
   static readonly Color AiBadge = Color.FromArgb(0x7c, 0x5c, 0xff);
   static readonly Color HumanBadge = Color.FromArgb(0x1f, 0x8a, 0xc0);
+  static readonly Color MeterTrack = Color.FromArgb(0x26, 0x2f, 0x3f);
+  static readonly Color MeterGreen = Color.FromArgb(0x45, 0xd1, 0x9a);
+  static readonly Color MeterYellow = Color.FromArgb(0xf5, 0xc5, 0x42);
+  static readonly Color MeterRed = Color.FromArgb(0xef, 0x44, 0x44);
+  const float MeterYellowFrom = ${meterPercent(TILE_METER_YELLOW_FROM_DB)}f;
+  const float MeterRedFrom = ${meterPercent(TILE_METER_RED_FROM_DB)}f;
+  const int MeterWidth = ${TILE_METER_WIDTH_PX};
+  const int MeterPeakLine = ${TILE_METER_PEAK_LINE_PX};
 
-  sealed class Tile { public Panel Frame; public Panel Strip; public Label Caption; public Label Badge; public Panel Video; }
+  // Beside the video panel, not over it: a control over it is not painted above mpv's own child window.
+  sealed class MeterBar : Control {
+    float level, peak = -1;
+    public MeterBar() {
+      SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+      BackColor = MeterTrack;
+    }
+    /** Heights in percent; a peak at the bottom (silence) or below (no level) hides the peak line. */
+    public void SetLevels(float level, float peak) {
+      if (level == this.level && peak == this.peak) return;
+      this.level = level; this.peak = peak;
+      Invalidate();
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+      int w = ClientSize.Width, h = ClientSize.Height;
+      e.Graphics.Clear(MeterTrack);
+      Zone(e.Graphics, w, h, 0, Math.Min(level, MeterYellowFrom), MeterGreen);
+      Zone(e.Graphics, w, h, MeterYellowFrom, Math.Min(level, MeterRedFrom), MeterYellow);
+      Zone(e.Graphics, w, h, MeterRedFrom, level, MeterRed);
+      if (peak <= 0) return;
+      int y = Math.Max(0, Math.Min(h - MeterPeakLine, h - (int)Math.Round(h * peak / 100f)));
+      e.Graphics.FillRectangle(Brushes.White, 0, y, w, MeterPeakLine);
+    }
+    static void Zone(Graphics g, int w, int h, float from, float to, Color color) {
+      if (to <= from) return;
+      int top = h - (int)Math.Round(h * to / 100f), bottom = h - (int)Math.Round(h * from / 100f);
+      using (var brush = new SolidBrush(color)) g.FillRectangle(brush, 0, top, w, bottom - top);
+    }
+  }
+
+  sealed class Tile { public Panel Frame; public Panel Strip; public Label Caption; public Label Badge; public Panel Video; public MeterBar Meter; }
 
   readonly Dictionary<string, Tile> tiles = new Dictionary<string, Tile>();
   readonly JavaScriptSerializer json = new JavaScriptSerializer();
@@ -89,7 +135,10 @@ public sealed class ClusterWindow : Form {
     tile.Strip.Controls.Add(tile.Caption);
     tile.Strip.Controls.Add(tile.Badge);
     tile.Video = new Panel { Dock = DockStyle.Fill, BackColor = Color.Black };
+    tile.Meter = new MeterBar { Dock = DockStyle.Right, Width = MeterWidth };
+    // Docked last to first: the strip spans the top, the meter the right edge below it, the video the rest.
     tile.Frame.Controls.Add(tile.Video);
+    tile.Frame.Controls.Add(tile.Meter);
     tile.Frame.Controls.Add(tile.Strip);
     Controls.Add(tile.Frame);
     tiles[key] = tile;
@@ -154,6 +203,17 @@ public sealed class ClusterWindow : Form {
       if (show) ApplyGeometry(m);
       if (!show && Visible) Hide();
       Place();
+    } else if (type == "levels") {
+      var levels = (Dictionary<string, object>)m["levels"];
+      foreach (var pair in tiles) {
+        object value;
+        if (levels.TryGetValue(pair.Key, out value)) {
+          var heights = (System.Collections.ArrayList)value;
+          pair.Value.Meter.SetLevels(Convert.ToSingle(heights[0]), Convert.ToSingle(heights[1]));
+        } else {
+          pair.Value.Meter.SetLevels(0, -1);
+        }
+      }
     }
   }
 

@@ -26,8 +26,14 @@ export interface ClusterView {
   tiles: ClusterTile[];
 }
 
+/** Meter heights in percent, `[level, peak line]`, of the tiles whose player reports a level; other tiles show an empty meter. */
+export interface ClusterLevels {
+  type: 'levels';
+  levels: Record<string, [number, number]>;
+}
+
 export type ToWindow =
-  ClusterView | { type: 'tile'; key: string } | { type: 'remove'; key: string };
+  ClusterView | ClusterLevels | { type: 'tile'; key: string } | { type: 'remove'; key: string };
 
 export type FromWindow =
   | { type: 'ready' }

@@ -116,6 +116,24 @@ describe('MpvIpcClient', () => {
     expect(await client.audioMetadata()).toBeNull();
   });
 
+  it('reads the tile meter metadata from its own filter label', async () => {
+    const path = uniquePipe();
+    server = await startFakeMpv(path, (request, socket) =>
+      reply(
+        socket,
+        request,
+        request.command[1] === 'af-metadata/meter'
+          ? { error: 'success', data: { 'lavfi.astats.Overall.Peak_level': '-12.5' } }
+          : { error: 'property unavailable' },
+      ),
+    );
+    client = new MpvIpcClient(path, FAST);
+    await client.connect();
+
+    expect(await client.meterMetadata()).toEqual({ 'lavfi.astats.Overall.Peak_level': '-12.5' });
+    expect(await client.audioMetadata()).toBeNull();
+  });
+
   it('matches replies by request_id and skips events and split lines', async () => {
     const path = uniquePipe();
     const held: Array<[Request, Socket]> = [];

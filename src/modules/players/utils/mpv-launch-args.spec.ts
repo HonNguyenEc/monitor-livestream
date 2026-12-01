@@ -55,6 +55,15 @@ describe('mpvLaunchArgs', () => {
     expect(args).not.toContain('--vo=null');
   });
 
+  it('only a player drawing into a tile adds the meter filter after the level filter', () => {
+    expect(mpvLaunchArgs(launch({ hidden: false, wid: 4242 }))).toContain(
+      '--af=@lvl:lavfi=[astats=metadata=1:reset=100],@meter:lavfi=[astats=metadata=1:reset=4]',
+    );
+    for (const args of [mpvLaunchArgs(launch()), mpvLaunchArgs(launch({ hidden: false }))]) {
+      expect(args.some((arg) => arg.includes('@meter'))).toBe(false);
+    }
+  });
+
   it('mpv.net runs as its own instance, and hidden it is only muted', () => {
     const args = mpvLaunchArgs(
       launch({
