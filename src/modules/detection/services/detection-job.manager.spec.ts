@@ -347,6 +347,33 @@ describe('DetectionJobManager', () => {
       settle(failed(ResolveFailureCode.NOT_LIVE, 'off'));
     });
 
+    it('keeps the tile live with its URL and details while the old job is still winding down', async () => {
+      const release = liveUntilStopped();
+      await manager.start(local);
+      await jest.advanceTimersByTimeAsync(0);
+      store.update(local.key, { title: 'T', audio: { rms: 1 } as never });
+      const order = store.keys();
+      let settle: (result: ResolveResult) => void = () => undefined;
+      resolve.mockReturnValue(new Promise((done) => (settle = done)));
+
+      const restarting = manager.restartActive();
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(store.get(local.key)).toMatchObject({
+        status: LiveStatus.LIVE,
+        jobState: JobState.PLAYING,
+      });
+      expect(manager.streamUrl(local.key)).toBe('https://cdn/x.flv');
+      release();
+      await restarting;
+      await jest.advanceTimersByTimeAsync(0);
+      expect(store.get(local.key)).toMatchObject({ status: LiveStatus.LIVE, title: 'T' });
+      expect(store.get(local.key).audio).not.toBeNull();
+      expect(store.keys()).toEqual(order);
+      expect(manager.streamUrl(local.key)).toBe('https://cdn/x.flv');
+      settle(failed(ResolveFailureCode.NOT_LIVE, 'off'));
+    });
+
     it('lets the restarted job take over: its first miss is graced, its second one ends the live', async () => {
       liveUntilStopped()();
       await manager.start(local);
@@ -405,6 +432,7 @@ describe('DetectionJobManager', () => {
 
       expect(manager.isActive(local.key)).toBe(false);
       expect(store.keys()).not.toContain(local.key);
+      expect(manager.streamUrl(local.key)).toBeNull();
     });
   });
 
