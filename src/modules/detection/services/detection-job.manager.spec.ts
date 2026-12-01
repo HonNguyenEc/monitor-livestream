@@ -316,6 +316,81 @@ describe('DetectionJobManager', () => {
       expect(manager.isActive(other.key)).toBe(true);
     });
 
+    /** A detector that sees a frame at once, then winds down on abort after `release`. */
+    function liveUntilStopped(): () => void {
+      let release: () => void = () => undefined;
+      const released = new Promise<void>((done) => (release = done));
+      detect.mockImplementation(({ signal, report }) => {
+        report.frame(false);
+        return new Promise((done) =>
+          signal.addEventListener(
+            'abort',
+            () => void released.then(() => done(DetectorEnd.STOPPED)),
+          ),
+        );
+      });
+      return release;
+    }
+
+    it('keeps a live key live with its stream URL while the restarted job spins up', async () => {
+      liveUntilStopped()();
+      await manager.start(local);
+      await jest.advanceTimersByTimeAsync(0);
+      let settle: (result: ResolveResult) => void = () => undefined;
+      resolve.mockReturnValue(new Promise((done) => (settle = done)));
+
+      await manager.restartActive();
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(store.get(local.key)).toMatchObject({ status: LiveStatus.LIVE });
+      expect(manager.streamUrl(local.key)).toBe('https://cdn/x.flv');
+      settle(failed(ResolveFailureCode.NOT_LIVE, 'off'));
+    });
+
+    it('lets the restarted job take over: its first miss is graced, its second one ends the live', async () => {
+      liveUntilStopped()();
+      await manager.start(local);
+      await jest.advanceTimersByTimeAsync(0);
+      resolve.mockResolvedValue(failed(ResolveFailureCode.NOT_LIVE, 'off'));
+
+      await manager.restartActive();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(store.get(local.key).status).toBe(LiveStatus.LIVE);
+
+      await jest.advanceTimersByTimeAsync(10 * 60 * 1000);
+      expect(store.get(local.key).status).toBe(LiveStatus.OFFLINE);
+    });
+
+    it('restarts a key that was not live from a fresh checking state', async () => {
+      await manager.start(local);
+      await jest.advanceTimersByTimeAsync(0);
+      let settle: (result: ResolveResult) => void = () => undefined;
+      resolve.mockReturnValue(new Promise((done) => (settle = done)));
+
+      await manager.restartActive();
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(store.get(local.key).status).toBe(LiveStatus.CHECKING);
+      expect(manager.streamUrl(local.key)).toBeNull();
+      settle(failed(ResolveFailureCode.NOT_LIVE, 'off'));
+    });
+
+    it('lets a stop win over the carried live state during a restart', async () => {
+      const release = liveUntilStopped();
+      await manager.start(local);
+      await jest.advanceTimersByTimeAsync(0);
+
+      const restarting = manager.restartActive();
+      await jest.advanceTimersByTimeAsync(0);
+      const stopped = manager.stop(local.key);
+      release();
+      await Promise.all([restarting, stopped]);
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(manager.isActive(local.key)).toBe(false);
+      expect(store.keys()).not.toContain(local.key);
+    });
+
     it('lets a stop asked for during the restart win, instead of starting the job again', async () => {
       const release = slowToStop();
       await manager.start(local);

@@ -21,7 +21,8 @@ import { Channel, ChannelDirectory } from '../../shops';
 import { GONE_SWEEP_MS, STOP_WAIT_MS } from '../constants/detection.constants';
 import { FRAME_DETECTORS, FrameDetector } from '../detectors/frame-detector.interface';
 import { JobContext } from '../models/job-context.model';
-import { DetectionJob } from './detection-job';
+import { CarriedState, DetectionJob } from './detection-job';
+import { projectJob } from '../utils/job-projection';
 import { settleWithin } from '../../../common/concurrency/settle-within';
 
 /** The running jobs, one per channel key: starts, stops and restarts them, and ends the ones whose channel or login is gone. */
@@ -75,7 +76,7 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
   }
 
   /** Starts the job of a channel, or answers the state of the one already running. */
-  async start(channel: Channel): Promise<DetectionSnapshot> {
+  async start(channel: Channel, carried?: CarriedState): Promise<DetectionSnapshot> {
     const { key } = channel;
     const stops = this.stopRequests.get(key);
     await this.stopping.get(key);
@@ -85,8 +86,13 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
     }
     // A key that ended in `error` keeps its record until restarted; deleting it first also puts it last in start order.
     this.store.delete(key);
-    this.store.update(key, { jobState: JobState.RETRYING, status: LiveStatus.CHECKING });
-    const job = new DetectionJob(channel, this.context);
+    this.store.update(
+      key,
+      carried
+        ? projectJob(JobState.RETRYING, carried.verdict)
+        : { jobState: JobState.RETRYING, status: LiveStatus.CHECKING },
+    );
+    const job = new DetectionJob(channel, this.context, carried);
     this.jobs.set(key, job);
     this.clusterWindow.join(key, channel.label, channel.scheduleBrandId);
     job.start();
@@ -160,12 +166,23 @@ export class DetectionJobManager implements OnApplicationBootstrap, OnModuleDest
       const channel = await this.directory.channel(key);
       if (!channel || this.jobs.get(key) !== job) return;
       const stopsBefore = this.stopRequests.get(key);
+      const carried = this.liveStateOf(key, job);
       await this.end(key);
       if (this.stopRequests.get(key) !== stopsBefore) return;
-      await this.start(channel);
+      await this.start(channel, carried);
     } catch (error) {
       this.logger.warn(`Cannot restart the job of ${key}: ${safeErrorMessage(error)}`);
     }
+  }
+
+  /** A live channel keeps its verdict and stream URL across a restart; the new job's own checks take over from there. */
+  private liveStateOf(key: string, job: DetectionJob): CarriedState | undefined {
+    const { status, reasonCode, liveSince, checkedAt } = this.store.get(key);
+    if (status !== LiveStatus.LIVE) return undefined;
+    return {
+      verdict: { status, reasonCode, misses: 0, liveSince, checkedAt },
+      streamUrl: job.streamUrl,
+    };
   }
 
   private async stopAll(): Promise<void> {

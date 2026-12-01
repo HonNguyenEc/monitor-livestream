@@ -38,6 +38,12 @@ import {
 const ENDED = null;
 type Delay = number | typeof ENDED;
 
+/** What a restarted job inherits from the run it replaces, so a live channel does not drop off the wall meanwhile. */
+export interface CarriedState {
+  verdict: VerdictState;
+  streamUrl: string | null;
+}
+
 type ResolveStep =
   | { kind: 'url'; url: string; title: string | null; sessionId?: string }
   | { kind: 'streamless'; title: string | null; sessionId: string; reasonCode: ReasonCode | null }
@@ -85,7 +91,12 @@ export class DetectionJob {
   constructor(
     channel: Channel,
     private readonly ctx: JobContext,
+    carried?: CarriedState,
   ) {
+    if (carried) {
+      this.verdict = carried.verdict;
+      this.streamUrl = carried.streamUrl;
+    }
     this.key = channel.key;
     this.platform = channel.platform;
     this.brandId = channel.scheduleBrandId;
